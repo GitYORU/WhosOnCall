@@ -1,0 +1,2384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>On-Call Watch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<style>
+  :root{
+    --bg:#F1F4F3;
+    --surface:#FFFFFF;
+    --sunken:#E9EEEC;
+    --ink:#15201C;
+    --muted:#5B6862;
+    --line:#D8DFDC;
+    --accent:#0D5C4E;
+    --accent-hover:#0A4A3F;
+    --accent-ink:#FFFFFF;
+    --accent-soft:#DCEEE9;
+    --warn:#A63F2D;
+    --warn-soft:#F7E4DF;
+    --focus:#1B7F6D;
+    --shadow:0 1px 2px rgba(21,32,28,.06), 0 6px 20px rgba(21,32,28,.05);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0E1412;
+      --surface:#171F1C;
+      --sunken:#0B100E;
+      --ink:#E9F0ED;
+      --muted:#93A29B;
+      --line:#2A3631;
+      --accent:#4DB8A1;
+      --accent-hover:#6CCBB6;
+      --accent-ink:#06211B;
+      --accent-soft:#16302A;
+      --warn:#E58A76;
+      --warn-soft:#3A201B;
+      --focus:#6CCBB6;
+      --shadow:0 1px 2px rgba(0,0,0,.4);
+    }
+  }
+  *{box-sizing:border-box;}
+  html{-webkit-text-size-adjust:100%;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'Schibsted Grotesk',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased;}
+  [hidden]{display:none !important;}
+  h1,h2,h3,p{margin:0;}
+  button,input,select{font:inherit;color:inherit;}
+  input,select{min-width:0;}
+  a{color:var(--accent);}
+  :focus-visible{outline:2px solid var(--focus);outline-offset:2px;}
+
+  /* ---------- page frame ---------- */
+  .app{max-width:1040px;margin:0 auto;padding:20px 20px 48px;}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;}
+  .brand{display:flex;align-items:center;gap:11px;min-width:0;}
+  .mark{width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex:none;}
+  .mark svg{width:20px;height:20px;}
+  .brand-name{font-size:19px;font-weight:700;letter-spacing:-.01em;line-height:1.1;}
+  .brand-sub{font-size:12.5px;color:var(--muted);}
+  .top-right{display:flex;align-items:center;gap:8px;flex:none;}
+  .sync{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);}
+  .sync i{width:8px;height:8px;border-radius:50%;background:#2FA36B;display:block;}
+
+  /* ---------- tabs ---------- */
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:22px;overflow-x:auto;scrollbar-width:none;}
+  .tabs::-webkit-scrollbar{display:none;}
+  .tab{appearance:none;background:none;border:0;border-bottom:2.5px solid transparent;margin-bottom:-1px;padding:11px 14px;font-weight:600;font-size:14.5px;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;}
+  .tab svg{width:18px;height:18px;flex:none;}
+  .tab:hover{color:var(--ink);}
+  .tab[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent);}
+  .tab-panel{animation:none;}
+  .badge-dot{min-width:8px;height:8px;border-radius:50%;background:var(--warn);display:none;}
+  .tab.has-alert .badge-dot{display:inline-block;}
+
+  /* ---------- type helpers ---------- */
+  .h-section{font-size:17px;font-weight:700;letter-spacing:-.01em;}
+  .sub{color:var(--muted);font-size:13.5px;}
+  .hint{font-size:13px;color:var(--muted);margin-top:6px;}
+  .warn{font-size:13px;color:var(--warn);margin-top:8px;font-weight:500;}
+  .empty{font-size:14px;color:var(--muted);padding:22px 4px;}
+  .mono{font-variant-numeric:tabular-nums;}
+
+  /* ---------- cards & forms ---------- */
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px;box-shadow:var(--shadow);}
+  .card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;}
+  .card-head .sub{margin-top:2px;}
+  .field{display:flex;flex-direction:column;gap:5px;min-width:0;}
+  .field > label, .label{font-size:13px;font-weight:600;color:var(--ink);}
+  .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .stack{display:flex;flex-direction:column;gap:14px;}
+  input[type=text], input[type=date], input[type=number], input[type=password], select{
+    width:100%;height:42px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);
+  }
+  input::placeholder{color:var(--muted);opacity:.8;}
+  input[type=date]{min-width:0;}
+  select{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1.5l5 5 5-5' fill='none' stroke='%2393A29B' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>");background-repeat:no-repeat;background-position:right 12px center;padding-right:34px;}
+  input:disabled, button:disabled{opacity:.5;cursor:not-allowed;}
+
+  .btn{appearance:none;height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;text-decoration:none;}
+  .btn:hover:not(:disabled){background:var(--sunken);}
+  .btn:active:not(:disabled){transform:translateY(1px);}
+  .btn-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
+  .btn-primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover);}
+  .btn-quiet{border-color:transparent;background:transparent;color:var(--muted);}
+  .btn-danger{color:var(--warn);}
+  .btn-sm{height:34px;padding:0 12px;font-size:13px;}
+  .btn svg{width:17px;height:17px;flex:none;}
+  .icon-btn{appearance:none;width:34px;height:34px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer;display:inline-grid;place-items:center;flex:none;padding:0;font-size:15px;line-height:1;}
+  .icon-btn:hover:not(:disabled){background:var(--sunken);color:var(--ink);}
+  .icon-btn.del:hover:not(:disabled){background:var(--warn-soft);color:var(--warn);}
+  .icon-btn svg{width:17px;height:17px;}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px;}
+  .actions.end{justify-content:flex-end;}
+
+  .seg{display:inline-flex;background:var(--sunken);border-radius:11px;padding:3px;gap:2px;margin-bottom:16px;max-width:100%;}
+  .seg button{appearance:none;border:0;background:transparent;padding:8px 16px;border-radius:8px;font-weight:600;font-size:14px;color:var(--muted);cursor:pointer;white-space:nowrap;}
+  .seg button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12);}
+  .seg.full{display:flex;}
+  .seg.full button{flex:1;}
+
+  /* people / colour */
+  .avatar{display:inline-grid;place-items:center;border-radius:50%;font-weight:700;flex:none;text-transform:uppercase;letter-spacing:.01em;width:34px;height:34px;font-size:12.5px;}
+  .avatar.sm{width:26px;height:26px;font-size:10.5px;}
+  .avatar.xs{width:12px;height:12px;font-size:0;}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;background:var(--sunken);color:var(--muted);white-space:nowrap;}
+  .pill.cover{background:var(--warn-soft);color:var(--warn);}
+  .pill.new{background:var(--accent-soft);color:var(--accent);}
+
+  .color-input{width:42px;height:42px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--bg);flex:none;cursor:pointer;}
+  .hex-input{width:96px !important;flex:none;text-transform:uppercase;font-variant-numeric:tabular-nums;}
+  .colorpick{display:flex;gap:6px;align-items:center;}
+  .inline-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;}
+  .inline-form .field{flex:1 1 140px;}
+
+  /* switch */
+  .toggle-row{display:flex;align-items:center;gap:14px;padding:4px 0;}
+  .toggle-text{flex:1;}
+  .toggle-text b{display:block;font-weight:600;font-size:14.5px;}
+  .toggle-text span{font-size:13px;color:var(--muted);}
+  .switch{position:relative;width:48px;height:28px;flex:none;}
+  .switch input{opacity:0;width:0;height:0;position:absolute;}
+  .switch .slider{position:absolute;inset:0;background:var(--line);border-radius:28px;cursor:pointer;transition:background .15s ease;}
+  .switch .slider::before{content:'';position:absolute;width:22px;height:22px;left:3px;top:3px;background:#fff;border-radius:50%;transition:transform .15s ease;box-shadow:0 1px 2px rgba(0,0,0,.3);}
+  .switch input:checked + .slider{background:var(--accent);}
+  .switch input:checked + .slider::before{transform:translateX(20px);}
+  .switch input:focus-visible + .slider{outline:2px solid var(--focus);outline-offset:2px;}
+  .state-label{font-size:13px;font-weight:600;min-width:26px;color:var(--muted);}
+
+  /* ---------- hero: on call now ---------- */
+  .hero{--hb:#2F6E68;--hi:#fff;background:var(--hb);color:var(--hi);border-radius:24px;padding:28px 28px 24px;margin-bottom:18px;position:relative;overflow:hidden;}
+  .hero.neutral{background:var(--surface);color:var(--ink);border:1px solid var(--line);}
+  .hero-kicker{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;opacity:.88;}
+  .hero-kicker i{width:9px;height:9px;border-radius:50%;background:currentColor;display:block;}
+  .hero.live .hero-kicker i{animation:beat 2.4s ease-in-out infinite;}
+  @keyframes beat{0%,100%{opacity:1}50%{opacity:.35}}
+  @media (prefers-reduced-motion: reduce){ .hero.live .hero-kicker i{animation:none;} }
+  .hero-name{font-size:clamp(2.3rem,7vw,3.9rem);font-weight:800;letter-spacing:-.035em;line-height:1;margin:14px 0 6px;overflow-wrap:anywhere;}
+  .hero-cover{font-size:14px;opacity:.9;margin-bottom:6px;}
+  .hero-phone{display:inline-flex;align-items:center;gap:9px;margin-top:12px;padding:9px 16px;border-radius:999px;border:1.5px solid currentColor;color:inherit;text-decoration:none;font-weight:600;font-size:16px;font-variant-numeric:tabular-nums;}
+  .hero-phone:hover{background:color-mix(in srgb, currentColor 14%, transparent);}
+  .hero-phone svg{width:18px;height:18px;}
+  .hero-backups{display:flex;flex-direction:column;gap:8px;margin-top:16px;}
+  .hero-backup{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;font-size:14px;padding:9px 12px;border-radius:12px;background:color-mix(in srgb, currentColor 13%, transparent);}
+  .hero-backup .dot{border:1.5px solid currentColor;}
+  .hero-backup a{color:inherit;font-weight:600;}
+  .hero-backup .when{opacity:.8;}
+  .clock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:22px;}
+  .unit{border-radius:12px;background:color-mix(in srgb, currentColor 12%, transparent);padding:10px 6px 8px;text-align:center;}
+  .unit b{display:block;font-size:clamp(1.4rem,5vw,2rem);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1;letter-spacing:-.02em;}
+  .unit span{font-size:12px;opacity:.82;}
+  .clock-label{font-size:13.5px;margin:20px 0 -10px;opacity:.9;}
+  .track{height:6px;border-radius:6px;background:color-mix(in srgb, currentColor 22%, transparent);margin-top:18px;overflow:hidden;}
+  .track i{display:block;height:100%;background:currentColor;border-radius:6px;width:0;}
+  .times{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;opacity:.88;margin-top:8px;}
+  .hero.neutral .hero-name{font-size:clamp(1.6rem,5vw,2.3rem);letter-spacing:-.02em;}
+  .hero.neutral .track i{background:var(--accent);}
+
+  .notice{display:flex;gap:12px;align-items:flex-start;background:var(--accent-soft);color:var(--ink);border-radius:12px;padding:12px 14px;margin-bottom:10px;font-size:14px;}
+  .notice svg{width:19px;height:19px;color:var(--accent);flex:none;margin-top:1px;}
+  .notice.alert{background:var(--warn-soft);}
+  .notice.alert svg{color:var(--warn);}
+  .notice a{font-weight:600;cursor:pointer;white-space:nowrap;}
+
+  /* ---------- schedule lists ---------- */
+  .schedule-grid{display:block;}
+  @media (min-width:900px){
+    .schedule-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:28px;align-items:start;}
+  }
+  .rows{border-top:1px solid var(--line);}
+  .shift{display:grid;grid-template-columns:5px 1fr;gap:14px;padding:13px 2px;border-bottom:1px solid var(--line);}
+  .shift .bar{border-radius:5px;}
+  .shift-main{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;min-width:0;}
+  .shift-when{font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;padding-top:2px;}
+  .shift-who{text-align:right;min-width:0;}
+  .shift-name{font-weight:700;font-size:16px;letter-spacing:-.01em;overflow-wrap:anywhere;}
+  .shift-phone{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;}
+  .shift-backup{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:12.5px;color:var(--muted);margin-top:3px;}
+  .divider{display:flex;align-items:center;gap:10px;padding:12px 2px;font-size:13px;font-weight:600;color:var(--accent);border-bottom:1px solid var(--line);}
+  .divider.stop{color:var(--warn);}
+  .divider::before,.divider::after{content:'';height:1px;background:currentColor;opacity:.35;flex:1;}
+
+  /* people editor */
+  .people{display:flex;flex-direction:column;gap:8px;}
+  .person{display:grid;grid-template-columns:24px minmax(0,1.3fr) minmax(0,1fr) auto auto;grid-template-areas:"num name phone color acts";gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);}
+  .person .num{grid-area:num;font-size:13px;color:var(--muted);text-align:center;font-variant-numeric:tabular-nums;}
+  .person .pe-name{grid-area:name;}
+  .person .pe-phone{grid-area:phone;}
+  .person .colorpick{grid-area:color;}
+  .person .acts{grid-area:acts;display:flex;gap:2px;}
+  .person input[type=text]{background:var(--surface);}
+  .add-person{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;}
+  .add-person .field-name{flex:1 1 150px;}
+  .add-person .field-phone{flex:1 1 130px;}
+  .savebar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:-4px 0 16px;padding:14px 16px;border-radius:14px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);}
+  .savebar.dirty{border-color:var(--warn);background:var(--warn-soft);}
+  .savebar .msg{font-size:14px;font-weight:500;}
+  .savebar .btns{display:flex;gap:8px;}
+  .savebar.sticky{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom));z-index:20;}
+  @media (min-width:760px){ .savebar.sticky{bottom:14px;} }
+
+  /* cover entries */
+  .entry{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:var(--surface);}
+  .entry.past{opacity:.6;}
+  .entry-body{flex:1;min-width:0;}
+  .entry-title{font-weight:700;overflow-wrap:anywhere;}
+  .entry-dates{font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums;}
+  .entry-note{font-size:13.5px;margin-top:3px;}
+  .subhead{font-size:13px;font-weight:600;color:var(--muted);margin:2px 0 8px;}
+
+  /* rotation summary */
+  .facts{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font-size:14.5px;}
+  .facts dt{color:var(--muted);}
+  .facts dd{margin:0;font-weight:600;min-width:0;}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;}
+  .chip{display:inline-flex;align-items:center;gap:7px;padding:3px 11px 3px 4px;border-radius:999px;background:var(--sunken);font-size:13.5px;font-weight:600;}
+  .pending{border-color:var(--accent);background:var(--accent-soft);}
+  .callout{font-size:13.5px;background:var(--sunken);border-radius:10px;padding:10px 12px;margin-top:14px;}
+
+  .colorrow{display:flex;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid var(--line);}
+  .colorrow:last-child{border-bottom:0;}
+  .colorrow .nm{flex:1;font-weight:600;min-width:0;overflow-wrap:anywhere;}
+  .colorrow .hx{font-variant-numeric:tabular-nums;font-size:13.5px;color:var(--muted);letter-spacing:.02em;}
+
+  .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden;}
+  .stepper button{appearance:none;border:0;background:transparent;width:42px;height:42px;font-size:20px;cursor:pointer;color:var(--ink);}
+  .stepper button:hover{background:var(--sunken);}
+  .stepper input{width:56px;border:0;border-radius:0;text-align:center;background:transparent;height:42px;font-weight:700;font-variant-numeric:tabular-nums;-moz-appearance:textfield;padding:0;}
+  .stepper input::-webkit-outer-spin-button,.stepper input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+
+  .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;z-index:200;max-width:calc(100vw - 32px);box-shadow:0 8px 24px rgba(0,0,0,.25);}
+  @media (min-width:760px){ .toast{bottom:28px;} }
+
+  /* ---------- password gate ---------- */
+  .gate{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px;z-index:100;}
+  .gate-box{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:28px 26px;max-width:340px;width:100%;box-shadow:var(--shadow);}
+  .gate-box .mark{margin-bottom:16px;}
+  .gate-title{font-size:22px;font-weight:700;letter-spacing:-.02em;margin:0 0 4px;}
+  .gate-sub{font-size:14px;color:var(--muted);margin:0 0 18px;}
+  .gate-box input{margin-bottom:10px;}
+  .gate-box .btn{width:100%;}
+
+  /* ---------- remote links page ---------- */
+  .remote-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px 10px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:8px;}
+  .remote-link{color:var(--ink);text-decoration:none;font-weight:600;font-size:16px;overflow-wrap:anywhere;flex:1;padding:6px 0;}
+  .remote-link:hover{color:var(--accent);text-decoration:underline;}
+  .remote-link small{display:block;font-weight:400;color:var(--muted);font-size:12.5px;}
+
+  /* ---------- phone layout: bottom navigation ---------- */
+  @media (max-width:759px){
+    .app{padding:14px 16px calc(96px + env(safe-area-inset-bottom));}
+    .tabs{position:fixed;left:0;right:0;bottom:0;z-index:50;margin:0;background:var(--surface);border-top:1px solid var(--line);border-bottom:0;justify-content:space-around;padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:0;overflow:visible;}
+    .tab{flex-direction:column;gap:3px;font-size:11.5px;padding:6px 4px;border-bottom:0;margin:0;flex:1;border-radius:10px;min-height:48px;justify-content:center;}
+    .tab svg{width:22px;height:22px;}
+    .tab[aria-selected="true"]{background:var(--accent-soft);}
+    .hero{padding:22px 20px 20px;border-radius:20px;}
+    .card{padding:16px;}
+    .grid-2{grid-template-columns:1fr;}
+    .btn{height:44px;}
+    .btn-sm{height:38px;}
+    .icon-btn{width:40px;height:40px;}
+    input[type=text], input[type=date], input[type=number], select{height:46px;font-size:16px;}
+    .color-input{width:46px;height:46px;}
+    .seg button{padding:10px 14px;}
+    .person{grid-template-columns:24px minmax(0,1fr) auto;grid-template-areas:"num name acts" ". phone color";}
+    .hex-input{width:104px !important;padding:0 8px;}
+    .person .acts{justify-self:end;}
+    .shift-main{flex-direction:column;gap:2px;}
+    .shift-who{text-align:left;}
+    .shift-backup{justify-content:flex-start;}
+    .facts{grid-template-columns:1fr;gap:2px 0;}
+    .facts dd{margin-bottom:10px;}
+    .savebar .btns{width:100%;}
+    .savebar .btns .btn{flex:1;}
+    .brand-sub{display:none;}
+    .sync span{display:none;}
+    .top-right .btn span.lbl{display:inline;}
+  }
+</style>
+</head>
+<body>
+
+<div class="gate" id="gate">
+  <div class="gate-box">
+    <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></div>
+    <p class="gate-title">On-call watch</p>
+    <p class="gate-sub">Enter the team password to view the schedule.</p>
+    <label for="gate-password" class="sr-only" style="position:absolute;left:-9999px;">Password</label>
+    <input type="password" id="gate-password" placeholder="Password" autocomplete="off">
+    <button id="gate-submit" class="btn btn-primary">Unlock</button>
+    <p class="warn" id="gate-error" style="display:none;">That password isn't right. Try again.</p>
+  </div>
+</div>
+
+<div class="app" id="app" style="display:none;">
+  <header class="top">
+    <div class="brand">
+      <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></div>
+      <div>
+        <h1 class="brand-name">On-call watch</h1>
+        <div class="brand-sub">Handoff every Friday at 7:30am</div>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="sync" title="Changes show up for everyone straight away"><i></i><span>Synced live</span></span>
+      <button id="remote-links-btn" class="btn btn-sm" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+        <span class="lbl">Links</span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab" role="tab" data-tab="schedule" id="tabbtn-schedule" aria-selected="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Schedule
+    </button>
+    <button class="tab" role="tab" data-tab="cover" id="tabbtn-cover" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/></svg>Cover
+    </button>
+    <button class="tab" role="tab" data-tab="team" id="tabbtn-team" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17.5" cy="9" r="2.4"/><path d="M17 14.2c2.4.2 4 2.1 4 4.8"/></svg>Team
+    </button>
+    <button class="tab" role="tab" data-tab="rotation" id="tabbtn-rotation" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>Rotation
+    </button>
+    <button class="tab" role="tab" data-tab="download" id="tabbtn-download" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 20h16"/></svg>Download
+    </button>
+  </nav>
+
+  <!-- ============ SCHEDULE ============ -->
+  <main>
+  <section class="tab-panel" id="tab-schedule" role="tabpanel" aria-labelledby="tabbtn-schedule">
+    <div class="schedule-grid">
+      <div>
+        <div id="hero"></div>
+        <div id="banner"></div>
+      </div>
+      <div>
+        <div class="seg" role="tablist" id="seg-schedule" aria-label="Schedule view">
+          <button type="button" role="tab" data-pane="upcoming" aria-selected="true">Up next</button>
+          <button type="button" role="tab" data-pane="history" aria-selected="false">Last 4 weeks</button>
+        </div>
+        <div id="pane-upcoming"><div id="upcoming-wrap"></div></div>
+        <div id="pane-history" hidden><div id="history-wrap"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ COVER ============ -->
+  <section class="tab-panel" id="tab-cover" role="tabpanel" aria-labelledby="tabbtn-cover" hidden>
+    <div class="seg" role="tablist" id="seg-cover" aria-label="Type of cover">
+      <button type="button" role="tab" data-pane="swap" aria-selected="true">Swap or sick day</button>
+      <button type="button" role="tab" data-pane="backup" aria-selected="false">Backup person</button>
+    </div>
+
+    <div id="pane-swap">
+      <div class="card">
+        <div class="card-head"><div><h2 class="h-section">Someone else is on call instead</h2>
+          <p class="sub">Cover a day, a few days, or a whole week without changing the regular rotation. For a full week, go from a Friday to the following Thursday.</p></div></div>
+        <div class="stack">
+          <div class="field">
+            <label for="swap-person-select">Who's covering</label>
+            <select id="swap-person-select"></select>
+          </div>
+          <div class="inline-form" id="swap-other-row" style="display:none;">
+            <div class="field"><label for="swap-name-other">Name</label><input type="text" id="swap-name-other" placeholder="Name"></div>
+            <div class="field"><label for="swap-phone">Phone (optional)</label><input type="text" id="swap-phone" placeholder="Phone"></div>
+            <div class="field" style="flex:none;"><span class="label">Colour</span>
+              <div class="colorpick"><input type="color" id="swap-color" class="color-input" title="Colour for this person" aria-label="Colour"><input type="text" id="swap-color-hex" class="hex-input" maxlength="7" placeholder="#RRGGBB" aria-label="Hex code"></div></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label for="swap-start">First day</label><input type="date" id="swap-start"></div>
+            <div class="field"><label for="swap-end">Last day <span class="sub">(leave blank for one day)</span></label><input type="date" id="swap-end"></div>
+          </div>
+          <div class="field"><label for="swap-note">Note (optional)</label><input type="text" id="swap-note" placeholder="e.g. Jamie out sick"></div>
+        </div>
+        <p class="warn" id="swap-error" style="display:none;"></p>
+        <div class="actions"><button id="swap-add-btn" class="btn btn-primary" type="button">Add swap</button></div>
+      </div>
+      <p class="subhead">Swaps</p>
+      <div id="swap-list"></div>
+    </div>
+
+    <div id="pane-backup" hidden>
+      <div class="card">
+        <div class="card-head"><div><h2 class="h-section">Add a backup</h2>
+          <p class="sub">The regular on-call person stays on the schedule and the backup shows beside them. Dates run from 7:30am on the first day to 7:30am after the last day.</p></div></div>
+        <div class="stack">
+          <div class="field">
+            <label for="backup-person-select">Who's the backup</label>
+            <select id="backup-person-select"></select>
+          </div>
+          <div class="inline-form" id="backup-other-row" style="display:none;">
+            <div class="field"><label for="backup-name-other">Name</label><input type="text" id="backup-name-other" placeholder="Name"></div>
+            <div class="field"><label for="backup-phone">Phone (optional)</label><input type="text" id="backup-phone" placeholder="Phone"></div>
+            <div class="field" style="flex:none;"><span class="label">Colour</span>
+              <div class="colorpick"><input type="color" id="backup-color" class="color-input" title="Colour for this person" aria-label="Colour"><input type="text" id="backup-color-hex" class="hex-input" maxlength="7" placeholder="#RRGGBB" aria-label="Hex code"></div></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label for="backup-start">First day</label><input type="date" id="backup-start"></div>
+            <div class="field"><label for="backup-end">Last day <span class="sub">(leave blank for one day)</span></label><input type="date" id="backup-end"></div>
+          </div>
+          <div class="field"><label for="backup-note">Note (optional)</label><input type="text" id="backup-note" placeholder="Note"></div>
+        </div>
+        <p class="warn" id="backup-error" style="display:none;"></p>
+        <div class="actions"><button id="backup-add-btn" class="btn btn-primary" type="button">Add backup</button></div>
+      </div>
+      <p class="subhead">Backups</p>
+      <div id="backup-list"></div>
+    </div>
+  </section>
+
+  <!-- ============ TEAM ============ -->
+  <section class="tab-panel" id="tab-team" role="tabpanel" aria-labelledby="tabbtn-team" hidden>
+    <div class="card">
+      <div class="card-head"><div><h2 class="h-section">Team and order</h2>
+        <p class="sub">People go on call in this order, one week each, then it starts over. Changes only reach the team when you save.</p></div></div>
+      <div class="people" id="roster-list"></div>
+      <div class="add-person">
+        <div class="field-name field"><input type="text" id="new-name" placeholder="Add a name" aria-label="New person's name"></div>
+        <div class="field-phone field"><input type="text" id="new-phone" placeholder="Phone (optional)" aria-label="New person's phone"></div>
+        <div class="colorpick"><input type="color" id="new-color" class="color-input" title="Colour for this person" aria-label="Colour"><input type="text" id="new-color-hex" class="hex-input" maxlength="7" placeholder="#RRGGBB" aria-label="Hex code"></div>
+        <button id="add-btn" class="btn" type="button">Add person</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><h2 class="h-section">Where the rotation is</h2>
+        <p class="sub">Only change this to jump the rotation to a different person or Friday. Weeks already worked, and whoever is on call now, stay as they are.</p></div></div>
+      <div class="grid-2">
+        <div class="field"><label for="anchor-date">Rotation starts</label><input type="date" id="anchor-date"></div>
+        <div class="field"><label for="anchor-person">Starting person</label><select id="anchor-person"></select></div>
+      </div>
+      <p class="hint" id="anchor-hint">Pick a Friday. That person starts at 7:30am that day.</p>
+    </div>
+
+    <div class="savebar sticky" id="roster-savebar">
+      <span class="msg" id="roster-dirty-hint">Everything here is saved.</span>
+      <div class="btns">
+        <button id="roster-discard-btn" class="btn" type="button">Discard</button>
+        <button id="roster-save-btn" class="btn btn-primary" type="button">Save changes</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><h2 class="h-section">Colour key</h2><p class="sub">Each person's colour on the schedule and in downloads.</p></div></div>
+      <div id="colors-list"></div>
+    </div>
+  </section>
+
+  <!-- ============ ROTATION ============ -->
+  <section class="tab-panel" id="tab-rotation" role="tabpanel" aria-labelledby="tabbtn-rotation" hidden>
+    <div class="card">
+      <div class="card-head"><div><h2 class="h-section">Current rotation</h2></div></div>
+      <div id="rot-status"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><h2 class="h-section">End date</h2>
+        <p class="sub">The last day anyone is on call in this rotation. The shift in progress finishes at 7:30am the next morning and nobody is scheduled after that.</p></div></div>
+      <div class="inline-form">
+        <div class="field" style="flex:0 1 240px;"><label for="rot-end-date">Last day on call</label><input type="date" id="rot-end-date"></div>
+        <button id="rot-end-save" class="btn btn-primary" type="button">Set end date</button>
+        <button id="rot-end-clear" class="btn" type="button">Remove end date</button>
+      </div>
+      <p class="hint" id="rot-end-hint"></p>
+      <p class="warn" id="rot-end-error" style="display:none;"></p>
+    </div>
+
+    <div id="nr-pending"></div>
+
+    <div class="card" id="nr-card">
+      <div class="card-head"><div><h2 class="h-section" id="nr-title">Start a new rotation</h2>
+        <p class="sub">Use this when people switch around. The current rotation carries on until the new one starts, then the new team and order take over. Past weeks stay in the history.</p></div></div>
+      <div class="stack">
+        <div class="grid-2">
+          <div class="field"><label for="nr-start">New rotation starts</label><input type="date" id="nr-start"><p class="hint" id="nr-start-hint" style="margin-top:2px;">Pick a Friday.</p></div>
+          <div class="field"><label for="nr-first">Goes first</label><select id="nr-first"></select></div>
+        </div>
+        <div>
+          <span class="label">Team and order</span>
+          <div class="people" id="nr-people" style="margin-top:8px;"></div>
+          <div class="add-person">
+            <div class="field-name field"><input type="text" id="nr-new-name" placeholder="Add a name" aria-label="New person's name"></div>
+            <div class="field-phone field"><input type="text" id="nr-new-phone" placeholder="Phone (optional)" aria-label="New person's phone"></div>
+            <div class="colorpick"><input type="color" id="nr-new-color" class="color-input" title="Colour for this person" aria-label="Colour"><input type="text" id="nr-new-color-hex" class="hex-input" maxlength="7" placeholder="#RRGGBB" aria-label="Hex code"></div>
+            <button id="nr-add-btn" class="btn" type="button">Add person</button>
+          </div>
+        </div>
+        <div class="field" style="max-width:260px;"><label for="nr-end">End date for the new rotation <span class="sub">(optional)</span></label><input type="date" id="nr-end"></div>
+      </div>
+      <div class="callout" id="nr-preview" hidden></div>
+      <p class="warn" id="nr-error" style="display:none;"></p>
+      <div class="actions">
+        <button id="nr-save-btn" class="btn btn-primary" type="button">Schedule new rotation</button>
+        <button id="nr-reset-btn" class="btn btn-quiet" type="button">Start over from the current team</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ DOWNLOAD ============ -->
+  <section class="tab-panel" id="tab-download" role="tabpanel" aria-labelledby="tabbtn-download" hidden>
+    <div class="card">
+      <div class="card-head"><div><h2 class="h-section">Download the schedule</h2>
+        <p class="sub">A calendar with each person's colour and phone number, starting this month.</p></div></div>
+      <div class="stack">
+        <div class="field">
+          <span class="label">Months to include</span>
+          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+            <div class="stepper">
+              <button type="button" id="export-months-dec" aria-label="One month fewer">−</button>
+              <input type="number" id="export-months" min="1" max="12" value="1" aria-label="Months to include">
+              <button type="button" id="export-months-inc" aria-label="One month more">+</button>
+            </div>
+            <span class="sub" id="export-range"></span>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Format</span>
+          <div class="seg full" id="seg-format" role="radiogroup" aria-label="Format" style="max-width:360px;margin-bottom:0;">
+            <button type="button" role="radio" data-format="pdf" aria-checked="true" aria-selected="true">PDF</button>
+            <button type="button" role="radio" data-format="xlsx" aria-checked="false" aria-selected="false">Spreadsheet</button>
+          </div>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-text"><b>Show backup people</b><span>Lists the backup under the main person on each day.</span></div>
+          <label class="switch" title="Include backup people in the download">
+            <input type="checkbox" id="export-backups" aria-label="Show backup people">
+            <span class="slider"></span>
+          </label>
+          <span class="state-label" id="export-backups-state">Off</span>
+        </div>
+      </div>
+      <p class="warn" id="export-error" style="display:none;"></p>
+      <div class="actions"><button id="export-btn" class="btn btn-primary" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 20h16"/></svg>Download</button></div>
+    </div>
+  </section>
+  </main>
+
+  <p class="sub" id="tz-note" style="margin-top:20px;"></p>
+</div>
+
+<!-- ============ REMOTE LINKS ============ -->
+<div class="app" id="remote-page" style="display:none;">
+  <div class="gate" id="remote-gate" style="display:none;">
+    <div class="gate-box">
+      <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></div>
+      <p class="gate-title">Links</p>
+      <p class="gate-sub">Enter the password to view the links.</p>
+      <input type="password" id="remote-gate-password" placeholder="Password" autocomplete="off" aria-label="Password">
+      <button id="remote-gate-submit" class="btn btn-primary">Unlock</button>
+      <p class="warn" id="remote-gate-error" style="display:none;">That password isn't right. Try again.</p>
+      <button id="remote-gate-back-btn" class="btn btn-quiet" type="button" style="margin-top:8px;">Back to schedule</button>
+    </div>
+  </div>
+
+  <div id="remote-content" style="display:none;">
+    <header class="top">
+      <div class="brand">
+        <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></div>
+        <div><h1 class="brand-name">Links</h1><div class="brand-sub">Quick links, shared with the team</div></div>
+      </div>
+      <button id="remote-back-btn" class="btn btn-sm" type="button">Back to schedule</button>
+    </header>
+    <div style="max-width:680px;">
+      <div id="remote-links-list"></div>
+      <div class="card" style="margin-top:18px;">
+        <div class="card-head"><div><h2 class="h-section">Add a link</h2></div></div>
+        <div class="stack">
+          <div class="field"><label for="remote-name">Name</label><input type="text" id="remote-name" placeholder="e.g. VPN, Prod server"></div>
+          <div class="field"><label for="remote-url">Link</label><input type="text" id="remote-url" placeholder="https://…"></div>
+        </div>
+        <p class="warn" id="remote-error" style="display:none;"></p>
+        <div class="actions"><button id="remote-add-btn" class="btn btn-primary" type="button">Add link</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+// ---- Firebase setup -----------------------------------------------------
+// Paste the config object from your Firebase project's web app settings here.
+// (Project settings -> your app -> SDK setup and configuration)
+const firebaseConfig = {
+  apiKey: "AIzaSyCwTqJuX0FYoF0fu4HGnlm1rv95pSZe6nc",
+  authDomain: "whooncall.firebaseapp.com",
+  projectId: "whooncall",
+  storageBucket: "whooncall.firebasestorage.app",
+  messagingSenderId: "931517094061",
+  appId: "1:931517094061:web:b5f90dc74d418d05c90e24"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const docRef = db.collection('oncall').doc('config');
+const remoteDocRef = db.collection('oncall').doc('remoteLinks');
+// --------------------------------------------------------------------------
+// ==== LOGIC START ====================================================================
+// Everything between the LOGIC markers is pure schedule logic (no page access) so it can be tested on its own.
+const MS_DAY = 24*60*60*1000;
+const MS_WEEK = 7*MS_DAY;
+function defaultConfig(){
+  return { people: [], anchorDate: null, anchorPersonIdx: 0, overrides: [], backups: [], pastShifts: [], freezeUntil: null, rotationEnd: null, nextRotation: null };
+}
+let config = defaultConfig();
+
+const PALETTE = ['#D98E2B','#2F6E68','#5B7FBF','#B4432F','#7D5CA6','#3F9142','#C0577A','#8C6A3F','#4E8FA8','#A6772F'];
+const DEFAULT_COLOR = '#8C8C8C';
+
+function paletteColorAt(n){
+  return PALETTE[n % PALETTE.length];
+}
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function hexToRgb(hex){
+  const m = (hex||DEFAULT_COLOR).replace('#','');
+  const full = m.length===3 ? m.split('').map(c=>c+c).join('') : m;
+  const bigint = parseInt(full,16) || 0x8C8C8C;
+  return [(bigint>>16)&255, (bigint>>8)&255, bigint&255];
+}
+function normalizeHex(input){
+  let v = (input||'').trim();
+  if(!v) return null;
+  if(v[0] !== '#') v = '#' + v;
+  if(!/^#[0-9A-Fa-f]{6}$/.test(v)) return null;
+  return v.toUpperCase();
+}
+// Readable text colour (dark or white) for any background colour.
+function readableOn(hex){
+  const [r,g,b] = hexToRgb(hex);
+  return ((0.299*r + 0.587*g + 0.114*b) / 255) > 0.58 ? '#1A201D' : '#FFFFFF';
+}
+function initialsOf(name){
+  const parts = String(name||'').trim().split(/\s+/).filter(Boolean);
+  if(!parts.length) return '?';
+  if(parts.length === 1) return parts[0].slice(0,2);
+  return (parts[0][0] + parts[parts.length-1][0]);
+}
+
+function fmtDate(d){
+  return d.toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric' });
+}
+function fmtDateTime(d){
+  return d.toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric' }) + ', 7:30am';
+}
+function fmtDayOnly(d){
+  return d.toLocaleDateString(undefined, { month:'short', day:'numeric' });
+}
+function fmtLong(d){
+  return d.toLocaleDateString(undefined, { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+}
+function pad(n){ return String(n).padStart(2,'0'); }
+
+function isFriday(dateStr){
+  if(!dateStr) return false;
+  const d = new Date(dateStr+'T07:30:00');
+  return d.getDay() === 5;
+}
+function validDateStr(s){
+  return /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !isNaN(new Date(s+'T07:30:00'));
+}
+
+function normalizePerson(p, idx){
+  if(typeof p === 'string') return { name: p, phone: '', color: PALETTE[idx % PALETTE.length] };
+  return { name: p.name || '', phone: p.phone || '', color: p.color || PALETTE[idx % PALETTE.length] };
+}
+
+function applyIncoming(parsed){
+  config = Object.assign(defaultConfig(), parsed);
+  if(!Array.isArray(config.overrides)) config.overrides = [];
+  if(!Array.isArray(config.backups)) config.backups = [];
+  if(!Array.isArray(config.pastShifts)) config.pastShifts = [];
+  config.people = (config.people || []).map(normalizePerson);
+  if(config.nextRotation && Array.isArray(config.nextRotation.people) && config.nextRotation.startDate){
+    config.nextRotation = Object.assign({ anchorPersonIdx: 0, endDate: null }, config.nextRotation);
+    config.nextRotation.people = config.nextRotation.people.map(normalizePerson);
+  } else {
+    config.nextRotation = null;
+  }
+  if(!validDateStr(config.rotationEnd)) config.rotationEnd = null;
+}
+
+function telHref(phone){
+  return String(phone||'').replace(/[^\d+]/g, '');
+}
+
+// Add whole calendar days (keeps the wall-clock time, so 7:30am stays 7:30am across daylight saving).
+function addDays(d, n){
+  const r = new Date(d.getTime());
+  r.setDate(r.getDate() + n);
+  return r;
+}
+function localDateStr(d){
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+}
+
+function findPersonByName(name){
+  const n = (name||'').toLowerCase();
+  return config.people.find(p => p.name.toLowerCase() === n)
+    || (config.nextRotation ? config.nextRotation.people.find(p => p.name.toLowerCase() === n) : null)
+    || null;
+}
+function nextRotationPerson(name){
+  const n = (name||'').toLowerCase();
+  return config.nextRotation ? (config.nextRotation.people.find(p => p.name.toLowerCase() === n) || null) : null;
+}
+
+// First moment the rotation exists: the earliest frozen shift if there is one, else the anchor Friday.
+function getRotationStart(){
+  const past = config.pastShifts || [];
+  if(past.length) return new Date(past[0].start);
+  if(config.anchorDate && isFriday(config.anchorDate)) return new Date(config.anchorDate+'T07:30:00');
+  return null;
+}
+function hasRotation(){
+  return !!(config.people.length && config.anchorDate && isFriday(config.anchorDate));
+}
+// The rotation end date is the last day on call; the schedule stops at 7:30am the next morning (same as swaps).
+function endBoundary(dateStr){
+  return validDateStr(dateStr) ? addDays(new Date(dateStr+'T07:30:00'), 1) : null;
+}
+function nextRotationStart(){
+  const nr = config.nextRotation;
+  return nr && validDateStr(nr.startDate) ? new Date(nr.startDate+'T07:30:00') : null;
+}
+
+function baseShiftsInRange(windowStart, windowEnd){
+  const { people, anchorDate, anchorPersonIdx } = config;
+  const out = [];
+
+  // The current rotation stops at its end date, or when the next rotation takes over, whichever comes first.
+  let cutoff = endBoundary(config.rotationEnd);
+  const nrStart = nextRotationStart();
+  if(nrStart && (!cutoff || nrStart < cutoff)) cutoff = nrStart;
+  const clip = (start, end) => {
+    if(cutoff && start >= cutoff) return null;
+    return (cutoff && end > cutoff) ? cutoff : end;
+  };
+
+  // Weeks that were already worked are kept exactly as they were, no matter how the roster changes later.
+  (config.pastShifts || []).forEach(s => {
+    const start = new Date(s.start);
+    const end = clip(start, new Date(s.end));
+    if(end && end > windowStart && start < windowEnd){
+      out.push({ start, end, person: s.person, phone: s.phone || '', color: s.color || '', frozen: true });
+    }
+  });
+
+  const n = people.length;
+  if(n && anchorDate && isFriday(anchorDate)){
+    const anchor = new Date(anchorDate+'T07:30:00');
+    const freezeAt = config.freezeUntil ? new Date(config.freezeUntil) : null;
+    const frozenList = out.slice();
+    const wStartIdx = Math.floor((windowStart - anchor)/MS_WEEK) - 2;
+    const wEndIdx = Math.floor((windowEnd - anchor)/MS_WEEK) + 2;
+    for(let w=wStartIdx; w<=wEndIdx; w++){
+      const start = addDays(anchor, 7*w);
+      const fullEnd = addDays(anchor, 7*(w+1));
+      // Only weeks from the chosen start date onward (never invent earlier history), or anything after the
+      // frozen period so a later start date leaves no gap. A week that was already recorded always wins.
+      if(start < anchor && !(freezeAt && start >= freezeAt)) continue;
+      if(frozenList.some(f => f.start < fullEnd && f.end > start)) continue;
+      const end = clip(start, fullEnd);
+      if(!end) continue;
+      if(end <= windowStart || start >= windowEnd) continue;
+      const idx = (((anchorPersonIdx + w) % n)+n)%n;
+      out.push({ start, end, person: people[idx].name, phone: people[idx].phone, color: '', frozen: false });
+    }
+  }
+
+  // A new rotation that has been scheduled but not started yet.
+  const nr = config.nextRotation;
+  if(nr && nrStart && nr.people.length){
+    const nEnd = endBoundary(nr.endDate);
+    const m = nr.people.length;
+    const w0 = Math.max(0, Math.floor((windowStart - nrStart)/MS_WEEK) - 2);
+    const w1 = Math.floor((windowEnd - nrStart)/MS_WEEK) + 2;
+    for(let w=w0; w<=w1; w++){
+      const start = addDays(nrStart, 7*w);
+      let end = addDays(nrStart, 7*(w+1));
+      if(nEnd){
+        if(start >= nEnd) break;
+        if(end > nEnd) end = nEnd;
+      }
+      if(end <= windowStart || start >= windowEnd) continue;
+      const p = nr.people[(((nr.anchorPersonIdx || 0) + w) % m + m) % m];
+      out.push({ start, end, person: p.name, phone: p.phone || '', color: p.color || '', frozen: false, rot: 'next' });
+    }
+  }
+  return out.sort((a,b)=> a.start - b.start);
+}
+
+function overridesInRange(windowStart, windowEnd){
+  return (config.overrides||[]).map(o => ({
+    id: o.id,
+    start: new Date(o.start+'T07:30:00'),
+    end: addDays(new Date(o.end+'T07:30:00'), 1),
+    person: o.person,
+    phone: o.phone || '',
+    color: o.color || '',
+    note: o.note || ''
+  })).filter(o => o.end > windowStart && o.start < windowEnd)
+    .sort((a,b)=> a.start - b.start);
+}
+
+// Backup periods use the same 7:30am day boundaries as swaps, with the end date included.
+function allBackups(){
+  return (config.backups||[]).map(b => {
+    const person = findPersonByName(b.person);
+    return {
+      id: b.id,
+      person: b.person,
+      phone: person ? (person.phone || '') : (b.phone || ''),
+      color: b.color || (person ? person.color : '') || DEFAULT_COLOR,
+      startStr: b.start,
+      endStr: b.end,
+      start: new Date(b.start+'T07:30:00'),
+      end: addDays(new Date(b.end+'T07:30:00'), 1),
+      note: b.note || ''
+    };
+  }).sort((a,b)=> a.start - b.start);
+}
+function backupsOverlapping(start, end){
+  return allBackups().filter(b => b.start < end && b.end > start);
+}
+function backupsAt(moment){
+  return allBackups().filter(b => b.start <= moment && moment < b.end);
+}
+
+function colorForShift(name, storedColor){
+  const p = config.people.find(pp => pp.name.toLowerCase() === (name||'').toLowerCase());
+  return p ? (p.color || DEFAULT_COLOR) : (storedColor || DEFAULT_COLOR);
+}
+
+function buildSegments(windowStart, windowEnd){
+  const base = baseShiftsInRange(windowStart, windowEnd);
+  if(!base.length) return [];
+  const overrides = overridesInRange(windowStart, windowEnd);
+
+  const points = new Set();
+  base.forEach(b=>{ points.add(+b.start); points.add(+b.end); });
+  overrides.forEach(o=>{ points.add(+o.start); points.add(+o.end); });
+  points.add(+windowStart); points.add(+windowEnd);
+  const sorted = Array.from(points).filter(p => p >= +windowStart && p <= +windowEnd).sort((a,b)=>a-b);
+
+  const segments = [];
+  for(let i=0;i<sorted.length-1;i++){
+    const segStart = new Date(sorted[i]);
+    const segEnd = new Date(sorted[i+1]);
+    if(segEnd <= segStart) continue;
+    const ov = overrides.find(o => o.start <= segStart && segEnd <= o.end);
+    const b = base.find(b => b.start <= segStart && segEnd <= b.end);
+    if(ov){
+      segments.push({ start: segStart, end: segEnd, person: ov.person, phone: ov.phone, color: ov.color || colorForShift(ov.person, ''), isOverride: true, note: ov.note, basePerson: b ? b.person : null });
+    } else if(b){
+      if(b.rot === 'next'){
+        segments.push({ start: segStart, end: segEnd, person: b.person, phone: b.phone, color: b.color || DEFAULT_COLOR, isOverride: false, rot: 'next' });
+      } else {
+        const live = config.people.find(p => p.name.toLowerCase() === b.person.toLowerCase());
+        segments.push({ start: segStart, end: segEnd, person: b.person, phone: live ? (live.phone || '') : b.phone, color: colorForShift(b.person, b.color), isOverride: false });
+      }
+    }
+  }
+
+  const merged = [];
+  for(const s of segments){
+    const last = merged[merged.length-1];
+    if(last && last.person===s.person && last.isOverride===s.isOverride && last.rot===s.rot && +last.end === +s.start){
+      last.end = s.end;
+    } else {
+      merged.push(Object.assign({}, s));
+    }
+  }
+  // Backups never split a shift; each shift just lists the backups that overlap it.
+  merged.forEach(s => { s.backups = backupsOverlapping(s.start, s.end); });
+  return merged;
+}
+
+// Shifts that have fully finished within the last 4 weeks, newest first. The window runs past "now" so the
+// shift in progress keeps its real end time and is correctly left out.
+function historySegments(now){
+  const historyStart = addDays(now, -28);
+  const windowStart = addDays(historyStart, -14);
+  const windowEnd = addDays(now, 14);
+  return buildSegments(windowStart, windowEnd)
+    .filter(s => +s.end <= +now && +s.end > +historyStart)
+    .reverse();
+}
+
+// ---- Rotation end date and new rotation -----------------------------------------------------
+
+// Returns an error message, or null when the end date was applied. Pass '' / null to remove the end date.
+function setRotationEnd(dateStr){
+  if(!dateStr){ config.rotationEnd = null; return null; }
+  if(!validDateStr(dateStr)) return 'Pick a valid date.';
+  if(!hasRotation()) return 'Set up the team and start date first.';
+  const start = getRotationStart();
+  if(new Date(dateStr+'T07:30:00') < start) return `That's before the rotation starts (${fmtDayOnly(start)}).`;
+  if(dateStr < localDateStr(new Date())) return "The end date can't be in the past. Pick today or a later day.";
+  config.rotationEnd = dateStr;
+  return null;
+}
+
+function checkNewRotation(d, now){
+  if(!hasRotation()) return 'Set up the current rotation first (Team tab).';
+  const people = (d.people || []).map(p => ({ ...p, name: (p.name||'').trim() })).filter(p => p.name);
+  if(!people.length) return 'Add at least one person to the new rotation.';
+  const seen = new Set();
+  for(const p of people){
+    const k = p.name.toLowerCase();
+    if(seen.has(k)) return `${p.name} is in the list twice.`;
+    seen.add(k);
+  }
+  if(!validDateStr(d.startDate)) return 'Pick the date the new rotation starts.';
+  if(!isFriday(d.startDate)) return 'The start date needs to be a Friday so the 7:30am handoff lines up.';
+  if(new Date(d.startDate+'T07:30:00') <= (now || new Date())) return 'The start date must be in the future.';
+  const start = getRotationStart();
+  if(start && new Date(d.startDate+'T07:30:00') <= start) return 'The new rotation must start after the current one.';
+  if(!(d.anchorPersonIdx >= 0 && d.anchorPersonIdx < d.people.length) || !(d.people[d.anchorPersonIdx].name||'').trim()) return 'Choose who goes first.';
+  if(d.endDate){
+    if(!validDateStr(d.endDate)) return 'Pick a valid end date.';
+    if(d.endDate < d.startDate) return 'The end date is before the start date.';
+  }
+  return null;
+}
+
+// Returns an error message, or null when the new rotation was scheduled.
+function scheduleNextRotation(d, now){
+  const err = checkNewRotation(d, now);
+  if(err) return err;
+  const first = d.people[d.anchorPersonIdx].name.trim();
+  const people = d.people.filter(p => (p.name||'').trim()).map((p, i) => normalizePerson({ name: p.name.trim(), phone: (p.phone||'').trim(), color: p.color }, i));
+  config.nextRotation = {
+    startDate: d.startDate,
+    anchorPersonIdx: Math.max(0, people.findIndex(p => p.name.toLowerCase() === first.toLowerCase())),
+    endDate: d.endDate || null,
+    people
+  };
+  return null;
+}
+
+function cancelNextRotation(){
+  config.nextRotation = null;
+}
+
+// When the new rotation's start time arrives, the old rotation's weeks are frozen into history and the new
+// roster takes over. Returns true when something changed (the caller then saves).
+function promoteNextRotationIfDue(now){
+  const nr = config.nextRotation;
+  const F = nextRotationStart();
+  if(!nr || !F) return false;
+  if((now || new Date()) < F) return false;
+
+  const oldStart = hasRotation() ? getRotationStart() : null;
+  let frozen = [];
+  if(oldStart && oldStart < F){
+    frozen = baseShiftsInRange(oldStart, F)
+      .filter(s => s.rot !== 'next' && s.start >= oldStart && s.start < F)
+      .map(s => {
+        const live = config.people.find(p => p.name.toLowerCase() === s.person.toLowerCase());
+        return { start: s.start.toISOString(), end: s.end.toISOString(), person: s.person, phone: live ? (live.phone||'') : (s.phone||''), color: colorForShift(s.person, s.color) };
+      });
+  }
+  config.pastShifts = frozen;
+  config.freezeUntil = F.toISOString();
+  config.people = nr.people.map(p => ({ ...p }));
+  config.anchorDate = nr.startDate;
+  config.anchorPersonIdx = nr.anchorPersonIdx || 0;
+  config.rotationEnd = nr.endDate || null;
+  config.nextRotation = null;
+  return true;
+}
+
+// Saving the roster must never rewrite weeks that were already worked. We freeze everything up to the end of
+// the shift in progress, then the new roster takes over at the next Friday handoff.
+function applyRosterDraft(draft, anchorTouched){
+  const old = config;
+  const now = new Date();
+  const oldStart = getRotationStart();
+  const oldValid = old.people.length && old.anchorDate && isFriday(old.anchorDate) && oldStart && now >= oldStart;
+
+  if(!oldValid){
+    config.people = draft.people.map(p => ({ ...p }));
+    config.anchorDate = draft.anchorDate;
+    config.anchorPersonIdx = draft.anchorPersonIdx;
+    return;
+  }
+
+  const all = baseShiftsInRange(oldStart, addDays(now, 21)).filter(s => s.start >= oldStart && s.rot !== 'next');
+  const current = all.find(s => s.start <= now && now < s.end);
+  if(!current){
+    config.people = draft.people.map(p => ({ ...p }));
+    config.anchorDate = draft.anchorDate;
+    config.anchorPersonIdx = draft.anchorPersonIdx;
+    return;
+  }
+
+  const frozen = all.filter(s => s.end <= current.end).map(s => {
+    const live = config.people.find(p => p.name.toLowerCase() === s.person.toLowerCase());
+    return { start: s.start.toISOString(), end: s.end.toISOString(), person: s.person, phone: live ? (live.phone||'') : (s.phone||''), color: colorForShift(s.person, s.color) };
+  });
+
+  let nextAnchorDate, nextIdx;
+  if(anchorTouched){
+    nextAnchorDate = draft.anchorDate;
+    nextIdx = draft.anchorPersonIdx;
+  } else {
+    // Keep the rotation flowing: whoever follows the person on call now, in the new roster order.
+    nextAnchorDate = localDateStr(current.end);
+    const names = draft.people.map(p => p.name.toLowerCase());
+    let found = names.indexOf(current.person.toLowerCase());
+    if(found >= 0){
+      nextIdx = (found + 1) % draft.people.length;
+    } else {
+      nextIdx = 0;
+      const oldIdx = old.people.findIndex(p => p.name.toLowerCase() === current.person.toLowerCase());
+      for(let k=1; k<=old.people.length && oldIdx >= 0; k++){
+        const candidate = old.people[(oldIdx + k) % old.people.length].name.toLowerCase();
+        const at = names.indexOf(candidate);
+        if(at >= 0){ nextIdx = at; break; }
+      }
+    }
+  }
+
+  config.pastShifts = frozen;
+  config.freezeUntil = current.end.toISOString();
+  config.people = draft.people.map(p => ({ ...p }));
+  config.anchorDate = nextAnchorDate;
+  config.anchorPersonIdx = nextIdx;
+}
+// ==== LOGIC END ======================================================================
+// ---- Data: load, save, live sync ---------------------------------------------------------
+let loaded = false;
+let countdownTimer = null;
+
+async function loadConfig(){
+  try{
+    const snap = await docRef.get();
+    if(snap.exists) applyIncoming(snap.data());
+  }catch(e){
+    console.error('Could not load schedule — check your Firebase config and Firestore rules.', e);
+  }
+  loaded = true;
+  render();
+
+  // Keep in sync when a teammate changes the schedule elsewhere.
+  docRef.onSnapshot(snap => {
+    if(!snap.exists) return;
+    applyIncoming(snap.data());
+    render();
+  });
+}
+
+async function saveConfig(){
+  try{
+    await docRef.set(config);
+  }catch(e){
+    console.error('Could not save schedule — check your Firebase config and Firestore rules.', e);
+    toast("Couldn't save. Check your connection and try again.");
+  }
+}
+
+// ---- Small helpers ------------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const ICON = {
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>',
+  del: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+};
+let toastTimer = null;
+function toast(msg){
+  const el = $('toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
+function avatarHtml(name, color, cls){
+  const c = color || DEFAULT_COLOR;
+  return `<span class="avatar ${cls||''}" style="background:${esc(c)};color:${readableOn(c)};">${esc(initialsOf(name))}</span>`;
+}
+function rangeText(start, end){
+  const last = new Date(end - MS_DAY);
+  return fmtDayOnly(start) === fmtDayOnly(last) ? fmtDate(start) : `${fmtDayOnly(start)} – ${fmtDayOnly(last)}`;
+}
+function currentSegment(now){
+  if(!hasRotation()) return null;
+  const segs = buildSegments(addDays(now, -9), addDays(now, 9));
+  return segs.find(s => s.start <= now && now < s.end) || null;
+}
+
+// ---- Tabs ---------------------------------------------------------------------------------
+const TAB_IDS = ['schedule','cover','team','rotation','download'];
+function showTab(name){
+  if(!TAB_IDS.includes(name)) name = 'schedule';
+  TAB_IDS.forEach(id => {
+    $('tab-' + id).hidden = id !== name;
+    const b = $('tabbtn-' + id);
+    b.setAttribute('aria-selected', String(id === name));
+    b.tabIndex = id === name ? 0 : -1;
+  });
+}
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => { showTab(b.dataset.tab); window.scrollTo(0, 0); }));
+document.querySelector('.tabs').addEventListener('keydown', e => {
+  if(e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const cur = TAB_IDS.findIndex(id => $('tabbtn-' + id).getAttribute('aria-selected') === 'true');
+  const next = (cur + (e.key === 'ArrowRight' ? 1 : -1) + TAB_IDS.length) % TAB_IDS.length;
+  showTab(TAB_IDS[next]);
+  $('tabbtn-' + TAB_IDS[next]).focus();
+});
+document.addEventListener('click', e => {
+  const g = e.target.closest('[data-goto]');
+  if(g){ showTab(g.dataset.goto); window.scrollTo(0, 0); }
+});
+function bindSeg(segId){
+  const seg = $(segId);
+  seg.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+    seg.querySelectorAll('button').forEach(o => {
+      const on = o === btn;
+      o.setAttribute('aria-selected', String(on));
+      $('pane-' + o.dataset.pane).hidden = !on;
+    });
+  }));
+}
+bindSeg('seg-schedule');
+bindSeg('seg-cover');
+
+// ---- Schedule tab -------------------------------------------------------------------------
+function backupRangeText(b){
+  const s = new Date(b.startStr+'T00:00:00'), e = new Date(b.endStr+'T00:00:00');
+  return b.startStr === b.endStr ? fmtDayOnly(s) : `${fmtDayOnly(s)} – ${fmtDayOnly(e)}`;
+}
+function backupLinesHtml(seg){
+  return (seg.backups||[]).map(b =>
+    `<div class="shift-backup"><span class="dot" style="background:${esc(b.color)};width:8px;height:8px;"></span>Backup: ${esc(b.person)} (${esc(backupRangeText(b))})</div>`
+  ).join('');
+}
+
+function clockHtml(label){
+  return `
+    <p class="clock-label">${esc(label)}</p>
+    <div class="clock" aria-hidden="true">
+      <div class="unit"><b id="cd-d">0</b><span>days</span></div>
+      <div class="unit"><b id="cd-h">00</b><span>hours</span></div>
+      <div class="unit"><b id="cd-m">00</b><span>minutes</span></div>
+      <div class="unit"><b id="cd-s">00</b><span>seconds</span></div>
+    </div>`;
+}
+function startCountdown(target, from){
+  const tick = () => {
+    const now = new Date();
+    const remaining = target - now;
+    if(remaining <= 0){ render(); return; }
+    const set = (id, v) => { const el = $(id); if(el) el.textContent = v; };
+    set('cd-d', Math.floor(remaining / MS_DAY));
+    set('cd-h', pad(Math.floor((remaining % MS_DAY) / 3600000)));
+    set('cd-m', pad(Math.floor((remaining % 3600000) / 60000)));
+    set('cd-s', pad(Math.floor((remaining % 60000) / 1000)));
+    const bar = $('hero-progress');
+    if(bar && from){ bar.style.width = Math.max(0, Math.min(100, (now - from) / (target - from) * 100)) + '%'; }
+  };
+  tick();
+  countdownTimer = setInterval(tick, 1000);
+}
+
+function renderHero(){
+  const hero = $('hero');
+  if(countdownTimer){ clearInterval(countdownTimer); countdownTimer = null; }
+  window.__currentSegmentEnd = null;
+
+  if(!hasRotation()){
+    hero.innerHTML = `
+      <div class="hero neutral">
+        <p class="hero-kicker">Getting started</p>
+        <p class="hero-name">No rotation yet</p>
+        <p class="sub" style="margin-top:8px;">Add your team and pick the Friday the rotation starts.</p>
+        <div class="actions"><button class="btn btn-primary" type="button" data-goto="team">Set up the team</button></div>
+      </div>`;
+    return;
+  }
+  const anchor = getRotationStart();
+  const now = new Date();
+  const started = now >= anchor;
+  const windowStart = new Date(Math.min(+anchor, +now) - MS_WEEK);
+  const windowEnd = new Date(Math.max(+anchor, +now) + 9*MS_WEEK);
+  const segments = buildSegments(windowStart, windowEnd);
+
+  let current;
+  if(!started) current = segments.find(s => s.start >= anchor) || segments[0];
+  else current = segments.find(s => s.start <= now && now < s.end);
+
+  if(!current){
+    const nrStart = nextRotationStart();
+    const endB = endBoundary(config.rotationEnd);
+    if(nrStart && nrStart > now){
+      hero.innerHTML = `
+        <div class="hero neutral">
+          <p class="hero-kicker">Between rotations</p>
+          <p class="hero-name">Nobody is on call</p>
+          <p class="sub" style="margin-top:8px;">${endB ? 'The last rotation finished ' + esc(fmtDateTime(endB)) + '. ' : ''}The new rotation starts ${esc(fmtDateTime(nrStart))} with ${esc(config.nextRotation.people[config.nextRotation.anchorPersonIdx || 0].name)}.</p>
+          ${clockHtml('Until the new rotation starts')}
+        </div>`;
+      startCountdown(nrStart, null);
+      return;
+    }
+    if(endB && now >= endB){
+      hero.innerHTML = `
+        <div class="hero neutral">
+          <p class="hero-kicker">Rotation ended</p>
+          <p class="hero-name">Nobody is on call</p>
+          <p class="sub" style="margin-top:8px;">The rotation ended on ${esc(fmtLong(addDays(endB, -1)))}.</p>
+          <div class="actions"><button class="btn btn-primary" type="button" data-goto="rotation">Start a new rotation</button></div>
+        </div>`;
+      return;
+    }
+    hero.innerHTML = `<div class="hero neutral"><p class="hero-kicker">Schedule</p><p class="hero-name">Nothing scheduled</p></div>`;
+    return;
+  }
+
+  const color = current.color || DEFAULT_COLOR;
+  const nrStart = nextRotationStart();
+  const finalEnd = endBoundary(config.rotationEnd);
+  let endLabel = 'Hands off';
+  if(finalEnd && +current.end === +finalEnd) endLabel = 'Rotation ends';
+  else if(nrStart && +current.end === +nrStart) endLabel = 'New rotation starts';
+
+  const target = started ? current.end : current.start;
+  hero.innerHTML = `
+    <div class="hero ${started ? 'live' : ''}" style="--hb:${esc(color)};--hi:${readableOn(color)};">
+      <p class="hero-kicker"><i></i>${started ? 'On call now' : 'Rotation begins'}</p>
+      <p class="hero-name">${esc(current.person)}</p>
+      ${current.isOverride ? `<p class="hero-cover">Covering${current.basePerson ? ' for ' + esc(current.basePerson) : ''}${current.note ? ' — ' + esc(current.note) : ''}</p>` : ''}
+      ${current.phone ? `<a class="hero-phone" href="tel:${esc(telHref(current.phone))}">${ICON.phone}${esc(current.phone)}</a>` : ''}
+      ${(current.backups||[]).length ? `<div class="hero-backups">${current.backups.map(b => `
+        <div class="hero-backup"><span class="dot" style="background:${esc(b.color)};"></span>
+          <span>${(b.start <= now && now < b.end) ? 'Backup now' : 'Backup'}: <b>${esc(b.person)}</b></span>
+          ${b.phone ? `<a href="tel:${esc(telHref(b.phone))}">${esc(b.phone)}</a>` : ''}
+          <span class="when">${esc(backupRangeText(b))}</span></div>`).join('')}</div>` : ''}
+      ${clockHtml(started ? (endLabel === 'Hands off' ? 'Until handoff' : 'Until ' + endLabel.toLowerCase().replace('rotation ends','the rotation ends')) : 'Until the shift starts')}
+      <div class="track"><i id="hero-progress"></i></div>
+      <div class="times"><span>${started ? 'Since ' + esc(fmtDateTime(current.start)) : 'Starts ' + esc(fmtDateTime(current.start))}</span><span>${esc(endLabel)} ${esc(fmtDateTime(current.end))}</span></div>
+    </div>`;
+  startCountdown(target, started ? current.start : null);
+  window.__currentSegmentEnd = current.end;
+}
+
+function renderBanner(){
+  const el = $('banner');
+  if(!hasRotation()){ el.innerHTML = ''; return; }
+  const now = new Date();
+  const items = [];
+  const endB = endBoundary(config.rotationEnd);
+  if(endB){
+    const last = addDays(endB, -1);
+    items.push({ alert: now >= endB, text: now >= endB ? `This rotation ended on <b>${esc(fmtLong(last))}</b>.` : `This rotation ends on <b>${esc(fmtLong(last))}</b>. Nobody is scheduled after that.` });
+  }
+  const nrStart = nextRotationStart();
+  if(nrStart){
+    const nr = config.nextRotation;
+    items.push({ alert: false, text: `A new rotation starts on <b>${esc(fmtLong(nrStart))}</b> with <b>${esc(nr.people[nr.anchorPersonIdx || 0].name)}</b>.` });
+  }
+  el.innerHTML = items.map(i => `<div class="notice ${i.alert ? 'alert' : ''}">${ICON.info}<div style="flex:1;">${i.text}</div><a data-goto="rotation" role="button" tabindex="0">Manage</a></div>`).join('');
+}
+
+function shiftRowHtml(s, tag){
+  const color = s.color || DEFAULT_COLOR;
+  return `
+    <div class="shift">
+      <span class="bar" style="background:${esc(color)};"></span>
+      <div class="shift-main">
+        <span class="shift-when">${esc(rangeText(s.start, s.end))}</span>
+        <div class="shift-who">
+          <div class="shift-name">${esc(s.person)}${s.isOverride ? ` <span class="pill cover">${tag}</span>` : ''}</div>
+          ${s.phone ? `<div class="shift-phone">${esc(s.phone)}</div>` : ''}
+          ${backupLinesHtml(s)}
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderUpcoming(){
+  const wrap = $('upcoming-wrap');
+  if(!hasRotation()){ wrap.innerHTML = '<div class="empty">Once the team is set up, the next weeks show here.</div>'; return; }
+  const anchor = getRotationStart();
+  const now = new Date();
+  const windowStart = new Date(Math.min(+anchor, +now) - MS_WEEK);
+  const windowEnd = new Date(Math.max(+anchor, +now) + 12*MS_WEEK);
+  const segments = buildSegments(windowStart, windowEnd);
+
+  const after = window.__currentSegmentEnd ? +window.__currentSegmentEnd : +now;
+  const list = segments.filter(s => +s.start >= after).slice(0, 10);
+  if(!list.length){ wrap.innerHTML = '<div class="empty">Nobody is scheduled after the current shift.</div>'; return; }
+
+  let html = '', prev = null;
+  list.forEach(s => {
+    if(prev && (+s.start - +prev.end) > 3600000){
+      html += `<div class="divider stop">Nobody on call until ${esc(fmtDate(s.start))}</div>`;
+    }
+    if(s.rot === 'next' && (!prev || prev.rot !== 'next')){
+      html += `<div class="divider">New rotation starts ${esc(fmtDate(s.start))}</div>`;
+    }
+    html += shiftRowHtml(s, 'covering');
+    prev = s;
+  });
+  const lastEnd = endBoundary(prev.rot === 'next' ? (config.nextRotation && config.nextRotation.endDate) : config.rotationEnd);
+  if(lastEnd && +prev.end === +lastEnd){
+    html += `<div class="divider stop">Rotation ends ${esc(fmtDate(addDays(lastEnd, -1)))}</div>`;
+  }
+  wrap.innerHTML = `<div class="rows">${html}</div>`;
+}
+
+function renderHistory(){
+  const wrap = $('history-wrap');
+  if(!hasRotation()){ wrap.innerHTML = '<div class="empty">Nothing to show yet.</div>'; return; }
+  const list = historySegments(new Date());
+  if(!list.length){ wrap.innerHTML = '<div class="empty">Nothing in the last 4 weeks.</div>'; return; }
+  wrap.innerHTML = `<div class="rows">${list.map(s => shiftRowHtml(s, 'covered')).join('')}</div>`;
+}
+
+// ---- Cover tab (swaps and backups) ----------------------------------------------------------
+function entryHtml(o){
+  return `
+    <div class="entry ${o.past ? 'past' : ''}">
+      ${avatarHtml(o.person, o.color, 'sm')}
+      <div class="entry-body">
+        <div class="entry-title">${esc(o.person)}${o.past ? ' <span class="pill">Past</span>' : ''}</div>
+        <div class="entry-dates">${esc(o.range)}${o.phone ? ' · ' + esc(o.phone) : ''}</div>
+        ${o.note ? `<div class="entry-note">${esc(o.note)}</div>` : ''}
+      </div>
+      <button class="icon-btn del ${o.cls}" data-id="${esc(o.id)}" title="Remove" aria-label="Remove ${esc(o.person)}">${ICON.del}</button>
+    </div>`;
+}
+
+function renderSwaps(){
+  const listEl = $('swap-list');
+  const today = localDateStr(new Date());
+  const overrides = (config.overrides||[]).slice().sort((a,b)=> a.start.localeCompare(b.start));
+  const rows = overrides.map(o => {
+    const s = new Date(o.start+'T00:00:00'), e = new Date(o.end+'T00:00:00');
+    return { id:o.id, person:o.person, phone:o.phone, note:o.note, color:o.color || colorForShift(o.person, ''), past:o.end < today, cls:'remove-swap',
+             range: o.start === o.end ? fmtDayOnly(s) : `${fmtDayOnly(s)} – ${fmtDayOnly(e)}` };
+  });
+  rows.sort((a,b) => (a.past - b.past));
+  if(!rows.length){ listEl.innerHTML = '<div class="empty">No swaps yet. When someone covers a shift, add them above.</div>'; return; }
+  listEl.innerHTML = rows.map(entryHtml).join('');
+  listEl.querySelectorAll('.remove-swap').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const o = config.overrides.find(x => x.id === btn.dataset.id);
+      if(!confirm(`Remove the swap for ${o ? o.person : 'this person'}? The regular rotation takes over those days again.`)) return;
+      config.overrides = config.overrides.filter(x => x.id !== btn.dataset.id);
+      saveConfig(); render();
+      toast('Swap removed');
+    });
+  });
+}
+
+function personOptionsHtml(placeholder){
+  return `<option value="">${esc(placeholder)}</option>` +
+    config.people.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('') +
+    '<option value="__other__">Someone else (one-off)</option>';
+}
+function renderSwapPersonOptions(){
+  const sel = $('swap-person-select');
+  const prev = sel.value;
+  sel.innerHTML = personOptionsHtml('Choose a person…');
+  if(Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+}
+function renderBackupPersonOptions(){
+  const sel = $('backup-person-select');
+  const prev = sel.value;
+  sel.innerHTML = personOptionsHtml('Choose a person…');
+  if(Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+}
+
+function renderBackups(){
+  const listEl = $('backup-list');
+  const today = localDateStr(new Date());
+  const rows = allBackups().map(b => ({ id:b.id, person:b.person, phone:b.phone, note:b.note, color:b.color, past:b.endStr < today, cls:'remove-backup', range: backupRangeText(b) }));
+  rows.sort((a,b) => (a.past - b.past));
+  if(!rows.length){ listEl.innerHTML = '<div class="empty">No backups yet. Add one above for the dates you need.</div>'; return; }
+  listEl.innerHTML = rows.map(entryHtml).join('');
+  listEl.querySelectorAll('.remove-backup').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const b = (config.backups||[]).find(x => x.id === btn.dataset.id);
+      if(!confirm(`Remove backup "${b ? b.person : 'this backup'}"?`)) return;
+      config.backups = config.backups.filter(x => x.id !== btn.dataset.id);
+      saveConfig(); render();
+      toast('Backup removed');
+    });
+  });
+}
+
+// Colour picker + hex box that stay in step. The "touched" flag means the user chose a colour on purpose.
+function bindColorPair(colorId, hexId, onPick){
+  const colorEl = $(colorId), hexEl = $(hexId);
+  colorEl.addEventListener('input', e => {
+    colorEl.dataset.touched = '1';
+    hexEl.value = e.target.value.toUpperCase();
+    if(onPick) onPick(e.target.value.toUpperCase());
+  });
+  hexEl.addEventListener('change', e => {
+    const normalized = normalizeHex(e.target.value);
+    if(normalized){
+      colorEl.value = normalized;
+      colorEl.dataset.touched = '1';
+      e.target.value = normalized;
+      if(onPick) onPick(normalized);
+    } else {
+      e.target.value = colorEl.value.toUpperCase();
+    }
+  });
+}
+function bindOtherPerson(selectId, rowId, nameId, phoneId, colorId, hexId){
+  $(selectId).addEventListener('change', e => {
+    const row = $(rowId), colorEl = $(colorId), hexEl = $(hexId);
+    if(e.target.value === '__other__'){
+      row.style.display = 'flex';
+      $(nameId).value = '';
+      $(phoneId).value = '';
+      colorEl.value = DEFAULT_COLOR;
+      colorEl.dataset.touched = '';
+      hexEl.value = DEFAULT_COLOR.toUpperCase();
+    } else {
+      row.style.display = 'none';
+    }
+  });
+}
+bindOtherPerson('swap-person-select','swap-other-row','swap-name-other','swap-phone','swap-color','swap-color-hex');
+bindColorPair('swap-color','swap-color-hex');
+bindOtherPerson('backup-person-select','backup-other-row','backup-name-other','backup-phone','backup-color','backup-color-hex');
+bindColorPair('backup-color','backup-color-hex');
+
+function showErr(id, msg){
+  const el = $(id);
+  if(!msg){ el.style.display = 'none'; return; }
+  el.textContent = msg;
+  el.style.display = 'block';
+}
+
+$('swap-add-btn').addEventListener('click', () => {
+  const selectEl = $('swap-person-select');
+  const colorEl = $('swap-color');
+  const isOther = selectEl.value === '__other__';
+  const name = isOther ? $('swap-name-other').value.trim() : selectEl.value;
+  const start = $('swap-start').value;
+  const end = $('swap-end').value || start;
+  if(!name || !start){ showErr('swap-error', 'Choose who is covering and the first day.'); return; }
+  if(end < start){ showErr('swap-error', 'The last day is before the first day.'); return; }
+  showErr('swap-error', '');
+
+  const matched = config.people.find(p => p.name.toLowerCase() === name.toLowerCase());
+  const phone = isOther ? $('swap-phone').value.trim() : (matched ? (matched.phone || '') : '');
+  // For a roster pick, leave color blank so it always tracks that person's roster color automatically.
+  const color = isOther ? (colorEl.dataset.touched ? colorEl.value : '') : '';
+  if(!config.overrides) config.overrides = [];
+  config.overrides.push({ id: 'ov_' + Date.now() + '_' + Math.floor(Math.random()*1000), person: name, phone, color, start, end, note: $('swap-note').value.trim() });
+  selectEl.value = '';
+  ['swap-name-other','swap-phone','swap-start','swap-end','swap-note','swap-color-hex'].forEach(id => $(id).value = '');
+  $('swap-other-row').style.display = 'none';
+  colorEl.dataset.touched = '';
+  saveConfig();
+  render();
+  toast('Swap added');
+});
+
+$('backup-add-btn').addEventListener('click', () => {
+  const selectEl = $('backup-person-select');
+  const colorEl = $('backup-color');
+  const isOther = selectEl.value === '__other__';
+  const name = isOther ? $('backup-name-other').value.trim() : selectEl.value;
+  const start = $('backup-start').value;
+  const end = $('backup-end').value || start;
+  if(!name || !start){ showErr('backup-error', 'Choose a backup person and the first day.'); return; }
+  if(end < start){ showErr('backup-error', 'The last day is before the first day.'); return; }
+  showErr('backup-error', '');
+  if(!config.backups) config.backups = [];
+  config.backups.push({
+    id: 'bk_' + Date.now() + '_' + Math.floor(Math.random()*1000),
+    person: name,
+    phone: isOther ? $('backup-phone').value.trim() : '',
+    // A roster pick leaves color blank so it follows that person's roster color.
+    color: isOther ? (colorEl.dataset.touched ? colorEl.value : '') : '',
+    start, end,
+    note: $('backup-note').value.trim()
+  });
+  selectEl.value = '';
+  ['backup-name-other','backup-phone','backup-start','backup-end','backup-note','backup-color-hex'].forEach(id => $(id).value = '');
+  $('backup-other-row').style.display = 'none';
+  colorEl.dataset.touched = '';
+  saveConfig();
+  render();
+  toast('Backup added');
+});
+
+// ---- People editor (used by the roster and by the new rotation) -----------------------------
+function peopleRowsHtml(draft){
+  const n = draft.people.length;
+  return draft.people.map((p, i) => `
+    <div class="person" data-idx="${i}">
+      <span class="num">${i+1}</span>
+      <input type="text" class="pe-name" value="${esc(p.name)}" aria-label="Name of person ${i+1}">
+      <input type="text" class="pe-phone" value="${esc(p.phone||'')}" placeholder="Phone" aria-label="Phone for ${esc(p.name)}">
+      <div class="colorpick">
+        <input type="color" class="color-input pe-color" value="${esc(p.color||DEFAULT_COLOR)}" title="Colour" aria-label="Colour for ${esc(p.name)}">
+        <input type="text" class="hex-input pe-hex" value="${esc((p.color||DEFAULT_COLOR).toUpperCase())}" maxlength="7" aria-label="Hex code for ${esc(p.name)}">
+      </div>
+      <div class="acts">
+        <button type="button" class="icon-btn pe-up" title="Move up" aria-label="Move ${esc(p.name)} up" ${i===0?'disabled':''}>${ICON.up}</button>
+        <button type="button" class="icon-btn pe-down" title="Move down" aria-label="Move ${esc(p.name)} down" ${i===n-1?'disabled':''}>${ICON.down}</button>
+        <button type="button" class="icon-btn del pe-del" title="Remove" aria-label="Remove ${esc(p.name)}">${ICON.del}</button>
+      </div>
+    </div>`).join('');
+}
+
+function bindPeopleEditor(listEl, draft, changed){
+  const idxOf = el => +el.closest('.person').dataset.idx;
+  listEl.querySelectorAll('.pe-name').forEach(inp => inp.addEventListener('change', e => {
+    const i = idxOf(e.target);
+    draft.people[i].name = e.target.value.trim() || draft.people[i].name;
+    changed();
+  }));
+  listEl.querySelectorAll('.pe-phone').forEach(inp => inp.addEventListener('change', e => {
+    draft.people[idxOf(e.target)].phone = e.target.value.trim();
+    changed();
+  }));
+  listEl.querySelectorAll('.pe-color').forEach(inp => inp.addEventListener('change', e => {
+    draft.people[idxOf(e.target)].color = e.target.value;
+    changed();
+  }));
+  listEl.querySelectorAll('.pe-hex').forEach(inp => inp.addEventListener('change', e => {
+    const i = idxOf(e.target);
+    const normalized = normalizeHex(e.target.value);
+    if(!normalized){ e.target.value = (draft.people[i].color||DEFAULT_COLOR).toUpperCase(); return; }
+    draft.people[i].color = normalized;
+    changed();
+  }));
+  const swap = (i, j) => {
+    [draft.people[i], draft.people[j]] = [draft.people[j], draft.people[i]];
+    if(draft.anchorPersonIdx === i) draft.anchorPersonIdx = j;
+    else if(draft.anchorPersonIdx === j) draft.anchorPersonIdx = i;
+    changed();
+  };
+  listEl.querySelectorAll('.pe-up').forEach(btn => btn.addEventListener('click', () => { const i = idxOf(btn); if(i > 0) swap(i, i-1); }));
+  listEl.querySelectorAll('.pe-down').forEach(btn => btn.addEventListener('click', () => { const i = idxOf(btn); if(i < draft.people.length-1) swap(i, i+1); }));
+  listEl.querySelectorAll('.pe-del').forEach(btn => btn.addEventListener('click', () => {
+    const i = idxOf(btn);
+    if(!confirm(`Remove ${draft.people[i].name} from the list?`)) return;
+    draft.people.splice(i, 1);
+    if(i < draft.anchorPersonIdx) draft.anchorPersonIdx--;
+    if(draft.anchorPersonIdx >= draft.people.length) draft.anchorPersonIdx = Math.max(0, draft.people.length-1);
+    changed();
+  }));
+}
+
+// "Add a person" row, shared by the roster and the new rotation form.
+function bindAddPerson(ids, getDraft, changed){
+  const nameEl = $(ids.name), phoneEl = $(ids.phone), colorEl = $(ids.color), hexEl = $(ids.hex);
+  const add = () => {
+    const name = nameEl.value.trim();
+    if(!name) return;
+    const draft = getDraft();
+    draft.people.push({ name, phone: phoneEl.value.trim(), color: colorEl.value || paletteColorAt(draft.people.length) });
+    nameEl.value = ''; phoneEl.value = '';
+    colorEl.dataset.touched = '';
+    changed();
+    syncNewColor(ids, getDraft());
+    nameEl.focus();
+  };
+  $(ids.btn).addEventListener('click', add);
+  [nameEl, phoneEl].forEach(el => el.addEventListener('keydown', e => { if(e.key === 'Enter') add(); }));
+  bindColorPair(ids.color, ids.hex);
+}
+function syncNewColor(ids, draft){
+  const colorEl = $(ids.color);
+  if(!colorEl || colorEl.dataset.touched) return;
+  const def = paletteColorAt(draft.people.length);
+  colorEl.value = def;
+  $(ids.hex).value = def.toUpperCase();
+}
+
+// ---- Team tab: roster draft (nothing is published until "Save changes") ----------------------
+let rosterDraft = null;
+let rosterDirty = false;
+let rosterAnchorTouched = false; // true only when the user directly edits the start date / starting person
+
+function cloneRosterFromConfig(){
+  return {
+    people: config.people.map(p => ({ ...p })),
+    anchorDate: config.anchorDate,
+    anchorPersonIdx: config.anchorPersonIdx
+  };
+}
+const ROSTER_ADD = { name:'new-name', phone:'new-phone', color:'new-color', hex:'new-color-hex', btn:'add-btn' };
+
+function renderRoster(){
+  const draft = rosterDraft;
+  const listEl = $('roster-list');
+  if(!draft.people.length){
+    listEl.innerHTML = '<div class="empty" style="padding:6px 2px 10px;">No one on the team yet. Add the first person below.</div>';
+  } else {
+    listEl.innerHTML = peopleRowsHtml(draft);
+    bindPeopleEditor(listEl, draft, () => { rosterDirty = true; renderRoster(); });
+  }
+
+  $('anchor-person').innerHTML = draft.people.map((p, i) =>
+    `<option value="${i}" ${i===draft.anchorPersonIdx ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  $('anchor-date').value = draft.anchorDate || '';
+
+  const hint = $('anchor-hint');
+  if(draft.anchorDate && !isFriday(draft.anchorDate)){
+    hint.textContent = "That date isn't a Friday. Pick a Friday so shifts line up with the 7:30am handoff.";
+    hint.className = 'warn';
+  } else {
+    hint.textContent = 'Pick a Friday. That person starts at 7:30am that day.';
+    hint.className = 'hint';
+  }
+
+  const bar = $('roster-savebar');
+  bar.classList.toggle('dirty', rosterDirty);
+  $('roster-dirty-hint').textContent = rosterDirty ? 'You have unsaved changes. The team can\'t see them yet.' : 'Everything here is saved.';
+  $('roster-save-btn').disabled = !rosterDirty;
+  $('roster-discard-btn').disabled = !rosterDirty;
+  syncNewColor(ROSTER_ADD, draft);
+}
+
+bindAddPerson(ROSTER_ADD, () => rosterDraft, () => { rosterDirty = true; renderRoster(); });
+$('anchor-date').addEventListener('change', e => {
+  rosterDraft.anchorDate = e.target.value;
+  rosterAnchorTouched = true;
+  rosterDirty = true;
+  renderRoster();
+});
+$('anchor-person').addEventListener('change', e => {
+  rosterDraft.anchorPersonIdx = +e.target.value;
+  rosterAnchorTouched = true;
+  rosterDirty = true;
+  renderRoster();
+});
+$('roster-save-btn').addEventListener('click', () => {
+  applyRosterDraft(rosterDraft, rosterAnchorTouched);
+  rosterDirty = false;
+  rosterAnchorTouched = false;
+  saveConfig();
+  render();
+  toast('Team saved');
+});
+$('roster-discard-btn').addEventListener('click', () => {
+  rosterDraft = cloneRosterFromConfig();
+  rosterDirty = false;
+  rosterAnchorTouched = false;
+  renderRoster();
+});
+
+function colorRowsHtml(people){
+  return people.map(p => `
+    <div class="colorrow">${avatarHtml(p.name, p.color, 'sm')}<span class="nm">${esc(p.name)}</span><span class="hx">${esc((p.color||DEFAULT_COLOR).toUpperCase())}</span></div>`).join('');
+}
+function renderColors(){
+  const wrap = $('colors-list');
+  if(!config.people.length){ wrap.innerHTML = '<div class="empty">Add people to the team to see their colours here.</div>'; return; }
+  let html = colorRowsHtml(config.people);
+  if(config.nextRotation){
+    html += `<p class="subhead" style="margin-top:14px;">New rotation, from ${esc(fmtDayOnly(nextRotationStart()))}</p>` + colorRowsHtml(config.nextRotation.people);
+  }
+  wrap.innerHTML = html;
+}
+
+// ---- Rotation tab: end date and new rotation ---------------------------------------------------
+let nrDraft = null;
+let nrTouched = false;
+let nrEditing = false;
+const NR_ADD = { name:'nr-new-name', phone:'nr-new-phone', color:'nr-new-color', hex:'nr-new-color-hex', btn:'nr-add-btn' };
+
+function freshNrDraft(){
+  return { startDate:'', endDate:'', anchorPersonIdx: 0, people: config.people.map(p => ({ ...p })) };
+}
+function ensureNrDraft(){
+  if(!nrDraft || (!nrTouched && !nrEditing)) nrDraft = freshNrDraft();
+}
+
+function chipsHtml(people){
+  return `<div class="chips">${people.map((p, i) => `<span class="chip">${avatarHtml(p.name, p.color, 'sm')}${esc(p.name)}</span>`).join('')}</div>`;
+}
+
+function renderRotationStatus(){
+  const el = $('rot-status');
+  if(!hasRotation()){
+    el.innerHTML = `<div class="empty" style="padding:0 0 4px;">There's no rotation yet. Add your team and a start Friday first.</div><div class="actions" style="margin-top:8px;"><button class="btn btn-primary" type="button" data-goto="team">Set up the team</button></div>`;
+    return;
+  }
+  const now = new Date();
+  const cur = currentSegment(now);
+  const endB = endBoundary(config.rotationEnd);
+  let endText = 'No end date. The rotation repeats until you set one.';
+  if(endB){
+    const last = addDays(endB, -1);
+    const days = Math.ceil((endB - now) / MS_DAY);
+    endText = now >= endB ? `Ended on ${fmtLong(last)}` : `${fmtLong(last)} (${days <= 1 ? 'less than a day left' : days + ' days left'})`;
+  }
+  el.innerHTML = `
+    <dl class="facts" style="margin:0;">
+      <dt>On call now</dt><dd>${cur ? `<span style="display:inline-flex;align-items:center;gap:8px;">${avatarHtml(cur.person, cur.color, 'sm')}${esc(cur.person)}</span>` : 'Nobody'}</dd>
+      <dt>Running since</dt><dd>${esc(fmtLong(getRotationStart()))}</dd>
+      <dt>Order</dt><dd>${chipsHtml(config.people)}</dd>
+      <dt>Ends</dt><dd>${esc(endText)}</dd>
+    </dl>`;
+}
+
+function renderRotationEnd(){
+  const input = $('rot-end-date');
+  input.min = localDateStr(new Date());
+  if(document.activeElement !== input) input.value = config.rotationEnd || '';
+  $('rot-end-clear').disabled = !config.rotationEnd;
+  const hint = $('rot-end-hint');
+  const endB = endBoundary(config.rotationEnd);
+  hint.textContent = endB ? `The schedule stops at ${fmtDateTime(endB)}.` : 'No end date set.';
+  if(config.nextRotation && endB && endB > nextRotationStart()){
+    hint.textContent += ' The new rotation starts before this, so it takes over first.';
+  }
+}
+$('rot-end-save').addEventListener('click', () => {
+  const val = $('rot-end-date').value;
+  if(!val){ showErr('rot-end-error', 'Pick the last day anyone is on call.'); return; }
+  const err = setRotationEnd(val);
+  showErr('rot-end-error', err);
+  if(err) return;
+  saveConfig(); render();
+  toast('End date set');
+});
+$('rot-end-clear').addEventListener('click', () => {
+  setRotationEnd('');
+  showErr('rot-end-error', '');
+  saveConfig(); render();
+  toast('End date removed');
+});
+
+function renderPendingRotation(){
+  const el = $('nr-pending');
+  const nr = config.nextRotation;
+  if(!nr){ el.innerHTML = ''; return; }
+  const nEnd = endBoundary(nr.endDate);
+  el.innerHTML = `
+    <div class="card pending">
+      <div class="card-head">
+        <div><h2 class="h-section">New rotation scheduled</h2>
+        <p class="sub">Starts ${esc(fmtLong(nextRotationStart()))} at 7:30am with ${esc(nr.people[nr.anchorPersonIdx || 0].name)}.${nEnd ? ' Ends ' + esc(fmtLong(addDays(nEnd, -1))) + '.' : ''}</p></div>
+        <span class="pill new">Scheduled</span>
+      </div>
+      ${chipsHtml(nr.people)}
+      <div class="actions">
+        <button class="btn" type="button" id="nr-edit-btn">Edit</button>
+        <button class="btn btn-danger" type="button" id="nr-cancel-btn">Cancel new rotation</button>
+      </div>
+    </div>`;
+  $('nr-edit-btn').addEventListener('click', () => {
+    nrDraft = { startDate: nr.startDate, endDate: nr.endDate || '', anchorPersonIdx: nr.anchorPersonIdx || 0, people: nr.people.map(p => ({ ...p })) };
+    nrTouched = true; nrEditing = true;
+    renderRotation();
+    $('nr-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('nr-cancel-btn').addEventListener('click', () => {
+    if(!confirm(`Cancel the new rotation starting ${fmtDayOnly(nextRotationStart())}? The current rotation will keep going.`)) return;
+    cancelNextRotation();
+    nrDraft = null; nrTouched = false; nrEditing = false;
+    saveConfig(); render();
+    toast('New rotation cancelled');
+  });
+}
+
+function nrPreviewText(){
+  const d = nrDraft;
+  if(!hasRotation() || !validDateStr(d.startDate) || !isFriday(d.startDate)) return '';
+  const F = new Date(d.startDate+'T07:30:00');
+  if(F <= new Date() || !d.people.length) return '';
+  const first = (d.people[d.anchorPersonIdx] || d.people[0]).name;
+  const keep = config.nextRotation;
+  config.nextRotation = null; // judge the handover against the current rotation only
+  const segs = buildSegments(addDays(F, -10), F);
+  config.nextRotation = keep;
+  const out = segs.length ? segs[segs.length-1] : null;
+  const endB = endBoundary(config.rotationEnd);
+  let text = `${fmtDateTime(F)}: `;
+  if(out && +out.end === +F) text += `${out.person} hands off to ${first}.`;
+  else text += `${first} goes on call.`;
+  if(endB && endB < F) text += ` The current rotation ends on ${fmtDayOnly(addDays(endB, -1))}, so nobody is on call until then.`;
+  else text += ' Until then the current rotation carries on.';
+  return text;
+}
+
+function renderNewRotationForm(){
+  ensureNrDraft();
+  const d = nrDraft;
+  $('nr-title').textContent = nrEditing ? 'Edit the new rotation' : 'Start a new rotation';
+  $('nr-save-btn').textContent = nrEditing ? 'Save changes' : 'Schedule new rotation';
+  const startEl = $('nr-start'), endEl = $('nr-end');
+  startEl.min = localDateStr(addDays(new Date(), 1));
+  if(document.activeElement !== startEl) startEl.value = d.startDate || '';
+  if(document.activeElement !== endEl) endEl.value = d.endDate || '';
+  const hint = $('nr-start-hint');
+  if(d.startDate && validDateStr(d.startDate)){
+    const ok = isFriday(d.startDate);
+    hint.textContent = ok ? fmtLong(new Date(d.startDate+'T07:30:00')) : "That isn't a Friday. Pick a Friday for the 7:30am handoff.";
+    hint.className = ok ? 'hint' : 'warn';
+  } else {
+    hint.textContent = 'Pick a Friday.';
+    hint.className = 'hint';
+  }
+  $('nr-first').innerHTML = d.people.map((p, i) => `<option value="${i}" ${i===d.anchorPersonIdx ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  const listEl = $('nr-people');
+  if(!d.people.length){
+    listEl.innerHTML = '<div class="empty" style="padding:6px 2px;">Add at least one person.</div>';
+  } else {
+    listEl.innerHTML = peopleRowsHtml(d);
+    bindPeopleEditor(listEl, d, () => { nrTouched = true; renderRotation(); });
+  }
+  const prev = nrPreviewText();
+  const pv = $('nr-preview');
+  pv.hidden = !prev;
+  pv.textContent = prev;
+  syncNewColor(NR_ADD, d);
+}
+
+function renderRotation(){
+  renderRotationStatus();
+  renderRotationEnd();
+  renderPendingRotation();
+  renderNewRotationForm();
+}
+
+bindAddPerson(NR_ADD, () => { ensureNrDraft(); return nrDraft; }, () => { nrTouched = true; renderRotation(); });
+$('nr-start').addEventListener('change', e => { ensureNrDraft(); nrDraft.startDate = e.target.value; nrTouched = true; renderRotation(); });
+$('nr-end').addEventListener('change', e => { ensureNrDraft(); nrDraft.endDate = e.target.value; nrTouched = true; renderRotation(); });
+$('nr-first').addEventListener('change', e => { ensureNrDraft(); nrDraft.anchorPersonIdx = +e.target.value; nrTouched = true; renderRotation(); });
+$('nr-reset-btn').addEventListener('click', () => {
+  nrDraft = null; nrTouched = false; nrEditing = false;
+  showErr('nr-error', '');
+  renderRotation();
+});
+$('nr-save-btn').addEventListener('click', () => {
+  ensureNrDraft();
+  const err = checkNewRotation(nrDraft, new Date());
+  showErr('nr-error', err);
+  if(err) return;
+  if(config.nextRotation && !nrEditing && !confirm('A new rotation is already scheduled. Replace it with this one?')) return;
+  scheduleNextRotation(nrDraft, new Date());
+  nrDraft = null; nrTouched = false; nrEditing = false;
+  saveConfig(); render();
+  toast('New rotation scheduled');
+});
+
+// ---- Download tab ---------------------------------------------------------------------------
+let exportFormat = 'pdf';
+function clampMonths(){
+  const input = $('export-months');
+  let m = parseInt(input.value, 10);
+  if(isNaN(m) || m < 1) m = 1;
+  if(m > 12) m = 12;
+  input.value = m;
+  return m;
+}
+function updateExportRange(){
+  const m = clampMonths();
+  const t = new Date();
+  const first = new Date(t.getFullYear(), t.getMonth(), 1);
+  const last = new Date(t.getFullYear(), t.getMonth() + m - 1, 1);
+  const f = d => d.toLocaleDateString(undefined, { month:'long', year:'numeric' });
+  $('export-range').textContent = m === 1 ? f(first) : `${f(first)} to ${f(last)}`;
+}
+$('export-months').addEventListener('input', updateExportRange);
+$('export-months').addEventListener('change', updateExportRange);
+$('export-months-dec').addEventListener('click', () => { $('export-months').value = clampMonths() - 1; updateExportRange(); });
+$('export-months-inc').addEventListener('click', () => { $('export-months').value = clampMonths() + 1; updateExportRange(); });
+$('seg-format').querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+  exportFormat = btn.dataset.format;
+  $('seg-format').querySelectorAll('button').forEach(o => {
+    const on = o === btn;
+    o.setAttribute('aria-selected', String(on));
+    o.setAttribute('aria-checked', String(on));
+  });
+}));
+updateExportRange();
+
+// ---- Whole-page render --------------------------------------------------------------------
+function render(){
+  if(!loaded) return;
+  // When a scheduled rotation reaches its start time, the old weeks move into history and the new team takes over.
+  if(promoteNextRotationIfDue()) saveConfig();
+  renderHero();
+  renderBanner();
+  renderUpcoming();
+  renderHistory();
+  renderSwaps();
+  renderSwapPersonOptions();
+  renderBackups();
+  renderBackupPersonOptions();
+  if(!rosterDirty){ rosterDraft = cloneRosterFromConfig(); rosterAnchorTouched = false; }
+  renderRoster();
+  renderColors();
+  renderRotation();
+  $('tz-note').textContent = `Times are shown in your timezone (${Intl.DateTimeFormat().resolvedOptions().timeZone}).`;
+}
+function dayAssignment(date, segments){
+  const noon = new Date(date); noon.setHours(12,0,0,0);
+  const seg = segments.find(s => s.start <= noon && noon < s.end);
+  if(!seg) return null;
+  return {
+    person: seg.person, phone: seg.phone || '', color: seg.color || DEFAULT_COLOR, isOverride: seg.isOverride,
+    backups: backupsAt(noon).map(b => ({ person: b.person, phone: b.phone || '', color: b.color }))
+  };
+}
+
+function buildExportMonths(monthsCount, includeBackups){
+  const today = new Date();
+  const firstMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  const rangeStart = firstMonth;
+  const rangeEnd = new Date(firstMonth.getFullYear(), firstMonth.getMonth()+monthsCount, 1);
+  const segments = buildSegments(rangeStart, rangeEnd);
+  const months = [];
+  for(let m=0; m<monthsCount; m++){
+    const monthDate = new Date(firstMonth.getFullYear(), firstMonth.getMonth()+m, 1);
+    const year = monthDate.getFullYear(), monthIdx = monthDate.getMonth();
+    const daysInMonth = new Date(year, monthIdx+1, 0).getDate();
+    const firstWeekday = new Date(year, monthIdx, 1).getDay();
+    const cells = [];
+    for(let i=0;i<firstWeekday;i++) cells.push(null);
+    for(let d=1; d<=daysInMonth; d++){
+      const date = new Date(year, monthIdx, d);
+      const assignment = dayAssignment(date, segments);
+      cells.push({
+        date,
+        person: assignment ? assignment.person : '—',
+        phone: assignment ? assignment.phone : '',
+        color: assignment ? assignment.color : '#D3D6CC',
+        isOverride: assignment ? assignment.isOverride : false,
+        backups: (includeBackups && assignment) ? assignment.backups : []
+      });
+    }
+    while(cells.length % 7 !== 0) cells.push(null);
+    const weeks = [];
+    for(let i=0;i<cells.length;i+=7) weeks.push(cells.slice(i,i+7));
+    months.push({ label: monthDate.toLocaleDateString(undefined,{month:'long',year:'numeric'}), weeks });
+  }
+  return months;
+}
+
+function triggerDownload(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+}
+
+function textColorForBg(rgb){
+  const [r,g,b] = rgb;
+  const luminance = (0.299*r + 0.587*g + 0.114*b) / 255;
+  return luminance > 0.55 ? [26,31,28] : [255,255,255];
+}
+
+function drawMonthPage(doc, month){
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 24;
+  const gridTop = margin + 28;
+  const gridW = pageW - margin*2;
+  const gridH = pageH - gridTop - margin;
+  const cols = 7, rows = month.weeks.length;
+  const cellW = gridW/cols, cellH = gridH/rows;
+  const dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+  doc.setFont('helvetica','bold');
+  doc.setFontSize(16);
+  doc.setTextColor(30,37,33);
+  doc.text(month.label, margin, margin+6);
+
+  doc.setFont('helvetica','normal');
+  doc.setFontSize(9);
+  doc.setTextColor(107,114,104);
+  dayNames.forEach((d,i)=> doc.text(d, margin + i*cellW + 6, gridTop-6));
+
+  month.weeks.forEach((week, wi) => {
+    week.forEach((day, di) => {
+      const x = margin + di*cellW;
+      const y = gridTop + wi*cellH;
+      if(day){
+        const [r,g,b] = hexToRgb(day.color);
+        doc.setFillColor(r,g,b);
+        doc.rect(x, y, cellW, cellH, 'F');
+        doc.setDrawColor(255,255,255);
+        doc.setLineWidth(1.2);
+        doc.rect(x, y, cellW, cellH);
+
+        const [tr,tg,tb] = textColorForBg([r,g,b]);
+        doc.setTextColor(tr,tg,tb);
+        const padX = 7;
+        const innerW = cellW - padX*2;
+        const bottom = y + cellH - 4;
+        // Six-week months have shorter cells, so everything steps down a size to keep backups readable.
+        const S = cellH < 100
+          ? { day:10, dayY:13, name:9,  nameLH:11, phone:8,   phoneLH:10, bk:8,   bkLH:10, bkPh:8   }
+          : { day:11, dayY:16, name:10, nameLH:12, phone:9,   phoneLH:11, bk:9,   bkLH:11, bkPh:8.5 };
+
+        // `last` always holds the baseline of the most recently drawn line; each new line sits one line-height below.
+        let last = y + S.dayY;
+        doc.setFont('helvetica','bold');
+        doc.setFontSize(S.day);
+        doc.text(String(day.date.getDate()), x+padX, last);
+
+        doc.setFont('helvetica','bold');
+        doc.setFontSize(S.name);
+        const nameLines = doc.splitTextToSize(day.person, innerW);
+        let by = last + S.nameLH + 2;
+        doc.text(nameLines, x+padX, by);
+        last = by + (nameLines.length - 1) * S.nameLH;
+
+        if(day.phone){
+          doc.setFont('helvetica','normal');
+          doc.setFontSize(S.phone);
+          const phoneLines = doc.splitTextToSize(day.phone, innerW);
+          by = last + S.phoneLH + 1;
+          doc.text(phoneLines, x+padX, by);
+          last = by + (phoneLines.length - 1) * S.phoneLH;
+        }
+
+        if(day.backups && day.backups.length){
+          // Divider gets its own band between the main person and the backups, clear of both.
+          const divY = last + 5;
+          if(divY + S.bkLH <= bottom){
+            doc.setDrawColor(tr,tg,tb);
+            doc.setLineWidth(0.4);
+            doc.line(x+padX, divY, x+cellW-padX, divY);
+            last = divY;
+            let first = true;
+            for(const bk of day.backups){
+              by = last + S.bkLH + (first ? 0 : 1);
+              if(by > bottom) break;
+              first = false;
+              // swatch in the backup person's own color, outlined so it reads on any cell color
+              const [br,bg,bb] = hexToRgb(bk.color);
+              doc.setFillColor(br,bg,bb);
+              doc.setDrawColor(tr,tg,tb);
+              doc.setLineWidth(0.6);
+              doc.rect(x+padX, by - 6.5, 6.5, 6.5, 'FD');
+              doc.setFont('helvetica','bold');
+              doc.setFontSize(S.bk);
+              doc.setTextColor(tr,tg,tb);
+              const bLines = doc.splitTextToSize('Backup: ' + bk.person, innerW - 10);
+              const room = Math.max(1, Math.floor((bottom - by) / S.bkLH) + 1);
+              const shown = bLines.slice(0, room);
+              doc.text(shown, x+padX+10, by);
+              last = by + (shown.length - 1) * S.bkLH;
+              if(bk.phone && last + S.bkLH <= bottom){
+                doc.setFont('helvetica','normal');
+                doc.setFontSize(S.bkPh);
+                last += S.bkLH;
+                doc.text(bk.phone, x+padX+10, last);
+              }
+            }
+          }
+        }
+      } else {
+        doc.setDrawColor(230,230,225);
+        doc.setLineWidth(0.75);
+        doc.rect(x, y, cellW, cellH);
+      }
+    });
+  });
+}
+
+function downloadPDF(monthsCount, includeBackups){
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation:'landscape', unit:'pt', format:'a4' });
+  const months = buildExportMonths(monthsCount, includeBackups);
+  months.forEach((month, mi) => {
+    if(mi>0) doc.addPage();
+    drawMonthPage(doc, month);
+  });
+  doc.save(`oncall-schedule-${monthsCount}mo${includeBackups ? '-with-backup' : ''}.pdf`);
+}
+
+async function downloadXLSX(monthsCount, includeBackups){
+  const months = buildExportMonths(monthsCount, includeBackups);
+  const workbook = new ExcelJS.Workbook();
+  const thinBorder = { style:'thin', color:{ argb:'FFD3D6CC' } };
+  const dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+  months.forEach(month => {
+    const sheetName = month.label.replace(/[\\/?*[\]:]/g,'').slice(0,31);
+    const sheet = workbook.addWorksheet(sheetName);
+    sheet.columns = dayNames.map(() => ({ width: 20 }));
+
+    // Title row, merged across all 7 columns, styled like the PDF header.
+    sheet.mergeCells(1,1,1,7);
+    const titleCell = sheet.getCell(1,1);
+    titleCell.value = month.label;
+    titleCell.font = { name:'Calibri', size:16, bold:true, color:{ argb:'FF1E2521' } };
+    titleCell.alignment = { vertical:'middle', horizontal:'left' };
+    sheet.getRow(1).height = 28;
+
+    // Weekday header row.
+    const headerRow = sheet.getRow(2);
+    dayNames.forEach((d,i) => {
+      const cell = headerRow.getCell(i+1);
+      cell.value = d;
+      cell.font = { bold:true, color:{ argb:'FF6B7268' }, size:10 };
+      cell.alignment = { horizontal:'center' };
+    });
+    headerRow.height = 18;
+
+    month.weeks.forEach(week => {
+      const row = sheet.addRow(week.map(day => {
+        if(!day) return '';
+        let text = `${day.date.getDate()}\n${day.person}${day.phone ? '\n'+day.phone : ''}`;
+        (day.backups||[]).forEach(bk => { text += `\nBackup: ${bk.person}${bk.phone ? '\n'+bk.phone : ''}`; });
+        return text;
+      }));
+      const mostLines = Math.max(...week.map(day => {
+        if(!day) return 0;
+        let n = 2 + (day.phone ? 1 : 0);
+        (day.backups||[]).forEach(bk => { n += 1 + (bk.phone ? 1 : 0); });
+        return n;
+      }));
+      row.height = Math.max(54, mostLines * 14 + 8);
+      week.forEach((day, idx) => {
+        const cell = row.getCell(idx+1);
+        cell.alignment = { wrapText:true, vertical:'top', horizontal:'left' };
+        cell.border = { top:thinBorder, bottom:thinBorder, left:thinBorder, right:thinBorder };
+        if(day){
+          cell.fill = { type:'pattern', pattern:'solid', fgColor:{ argb: 'FF'+day.color.replace('#','').toUpperCase() } };
+          cell.font = { size:10, color:{ argb:'FF1E2521' } };
+        }
+      });
+    });
+  });
+  const buffer = await workbook.xlsx.writeBuffer();
+  triggerDownload(new Blob([buffer], { type:'application/octet-stream' }), `oncall-schedule-${monthsCount}mo${includeBackups ? '-with-backup' : ''}.xlsx`);
+}
+
+document.getElementById('export-backups').addEventListener('change', e => {
+  document.getElementById('export-backups-state').textContent = e.target.checked ? 'On' : 'Off';
+});
+
+document.getElementById('export-btn').addEventListener('click', async () => {
+  const monthsInput = document.getElementById('export-months');
+  const format = exportFormat;
+  const includeBackups = document.getElementById('export-backups').checked;
+  const errorEl = document.getElementById('export-error');
+  let months = parseInt(monthsInput.value, 10);
+  if(isNaN(months) || months < 1) months = 1;
+  if(months > 12) months = 12;
+  monthsInput.value = months;
+
+  if(!config.people.length || !config.anchorDate || !isFriday(config.anchorDate)){
+    errorEl.textContent = 'Set up your roster and rotation start date first.';
+    errorEl.style.display = 'block';
+    return;
+  }
+  errorEl.style.display = 'none';
+
+  const btn = document.getElementById('export-btn');
+  const originalHtml = btn.innerHTML;
+  btn.textContent = 'Preparing…';
+  btn.disabled = true;
+  try{
+    if(format === 'pdf') downloadPDF(months, includeBackups);
+    else await downloadXLSX(months, includeBackups);
+  }catch(e){
+    console.error(e);
+    errorEl.textContent = "Couldn't create the file. Check your connection and try again.";
+    errorEl.style.display = 'block';
+  }finally{
+    btn.innerHTML = originalHtml;
+    btn.disabled = false;
+  }
+});
+// ---- Remote links page ------------------------------------------------------
+const REMOTE_PASSWORD = 'Remote';
+let remoteLinks = [];
+let remoteLoaded = false;
+
+function applyRemoteIncoming(parsed){
+  remoteLinks = Array.isArray(parsed.links) ? parsed.links : [];
+}
+
+async function loadRemoteLinks(){
+  try{
+    const snap = await remoteDocRef.get();
+    if(snap.exists) applyRemoteIncoming(snap.data());
+  }catch(e){
+    console.error('Could not load remote links — check your Firebase config and Firestore rules.', e);
+  }
+  remoteLoaded = true;
+  renderRemoteLinks();
+
+  remoteDocRef.onSnapshot(snap => {
+    if(!snap.exists) return;
+    applyRemoteIncoming(snap.data());
+    renderRemoteLinks();
+  });
+}
+
+async function saveRemoteLinks(){
+  try{
+    await remoteDocRef.set({ links: remoteLinks });
+  }catch(e){
+    console.error('Could not save remote links — check your Firebase config and Firestore rules.', e);
+  }
+}
+
+function renderRemoteLinks(){
+  const listEl = document.getElementById('remote-links-list');
+  if(!listEl) return;
+  if(!remoteLinks.length){
+    listEl.innerHTML = '<div class="empty">No links yet. Add the first one below.</div>';
+    return;
+  }
+  listEl.innerHTML = remoteLinks.map((l, i) => `
+    <div class="remote-item" data-id="${esc(l.id)}">
+      <a class="remote-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}<small>${esc(l.url.replace(/^https?:\/\//i,''))}</small></a>
+      <div style="display:flex;gap:2px;">
+        <button class="icon-btn move-remote-up" data-idx="${i}" title="Move up" aria-label="Move ${esc(l.name)} up" ${i===0?'disabled':''}>${ICON.up}</button>
+        <button class="icon-btn move-remote-down" data-idx="${i}" title="Move down" aria-label="Move ${esc(l.name)} down" ${i===remoteLinks.length-1?'disabled':''}>${ICON.down}</button>
+        <button class="icon-btn del remove-remote-link" data-id="${esc(l.id)}" title="Remove" aria-label="Remove ${esc(l.name)}">${ICON.del}</button>
+      </div>
+    </div>
+  `).join('');
+  listEl.querySelectorAll('.remove-remote-link').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const link = remoteLinks.find(l => l.id === btn.dataset.id);
+      if(!confirm(`Remove "${link ? link.name : 'this link'}"?`)) return;
+      remoteLinks = remoteLinks.filter(l => l.id !== btn.dataset.id);
+      saveRemoteLinks();
+      renderRemoteLinks();
+    });
+  });
+  listEl.querySelectorAll('.move-remote-up').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = +btn.dataset.idx;
+      if(i===0) return;
+      [remoteLinks[i-1], remoteLinks[i]] = [remoteLinks[i], remoteLinks[i-1]];
+      saveRemoteLinks();
+      renderRemoteLinks();
+    });
+  });
+  listEl.querySelectorAll('.move-remote-down').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = +btn.dataset.idx;
+      if(i===remoteLinks.length-1) return;
+      [remoteLinks[i+1], remoteLinks[i]] = [remoteLinks[i], remoteLinks[i+1]];
+      saveRemoteLinks();
+      renderRemoteLinks();
+    });
+  });
+}
+
+document.getElementById('remote-add-btn').addEventListener('click', () => {
+  const nameEl = document.getElementById('remote-name');
+  const urlEl = document.getElementById('remote-url');
+  const errorEl = document.getElementById('remote-error');
+  const name = nameEl.value.trim();
+  let url = urlEl.value.trim();
+  if(!name || !url){
+    errorEl.textContent = 'Enter both a name and a link.';
+    errorEl.style.display = 'block';
+    return;
+  }
+  if(!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  errorEl.style.display = 'none';
+  remoteLinks.push({ id: 'rl_' + Date.now() + '_' + Math.floor(Math.random()*1000), name, url });
+  nameEl.value = ''; urlEl.value = '';
+  saveRemoteLinks();
+  renderRemoteLinks();
+});
+document.getElementById('remote-name').addEventListener('keydown', e => {
+  if(e.key === 'Enter') document.getElementById('remote-url').focus();
+});
+document.getElementById('remote-url').addEventListener('keydown', e => {
+  if(e.key === 'Enter') document.getElementById('remote-add-btn').click();
+});
+
+function showRemotePage(){
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('remote-page').style.display = 'block';
+  if(localStorage.getItem('remote_unlocked') === 'yes'){
+    unlockRemotePage();
+  } else {
+    document.getElementById('remote-gate').style.display = 'flex';
+    document.getElementById('remote-content').style.display = 'none';
+  }
+}
+function unlockRemotePage(){
+  document.getElementById('remote-gate').style.display = 'none';
+  document.getElementById('remote-content').style.display = 'block';
+  if(!remoteLoaded) loadRemoteLinks();
+}
+function hideRemotePage(){
+  document.getElementById('remote-page').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+}
+
+document.getElementById('remote-links-btn').addEventListener('click', showRemotePage);
+document.getElementById('remote-back-btn').addEventListener('click', hideRemotePage);
+document.getElementById('remote-gate-back-btn').addEventListener('click', hideRemotePage);
+document.getElementById('remote-gate-submit').addEventListener('click', () => {
+  const val = document.getElementById('remote-gate-password').value;
+  const errorEl = document.getElementById('remote-gate-error');
+  if(val === REMOTE_PASSWORD){
+    localStorage.setItem('remote_unlocked', 'yes');
+    errorEl.style.display = 'none';
+    document.getElementById('remote-gate-password').value = '';
+    unlockRemotePage();
+  } else {
+    errorEl.style.display = 'block';
+  }
+});
+document.getElementById('remote-gate-password').addEventListener('keydown', e => {
+  if(e.key === 'Enter') document.getElementById('remote-gate-submit').click();
+});
+// ------------------------------------------------------------------------------
+// ---- Password gate --------------------------------------------------------
+const SITE_PASSWORD = 'Fonko';
+
+function showApp(){
+  document.getElementById('gate').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  loadConfig();
+}
+
+if(localStorage.getItem('oncall_unlocked') === 'yes'){
+  showApp();
+}
+
+document.getElementById('gate-submit').addEventListener('click', () => {
+  const val = document.getElementById('gate-password').value;
+  const errorEl = document.getElementById('gate-error');
+  if(val === SITE_PASSWORD){
+    localStorage.setItem('oncall_unlocked', 'yes');
+    errorEl.style.display = 'none';
+    showApp();
+  } else {
+    errorEl.style.display = 'block';
+  }
+});
+document.getElementById('gate-password').addEventListener('keydown', e => {
+  if(e.key === 'Enter') document.getElementById('gate-submit').click();
+});
+// ----------------------------------------------------------------------------
+</script>
+</body>
+</html>
